@@ -41,6 +41,17 @@ export default function Profile() {
     if (!file) {
       return;
     }
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      setError('Choose a PNG, JPEG, or WebP image.');
+      event.target.value = '';
+      return;
+    }
+    if (file.size > 1_000_000) {
+      setError('Profile photos must be 1 MB or smaller.');
+      event.target.value = '';
+      return;
+    }
+    setError('');
     const reader = new FileReader();
     reader.onload = () => {
       setProfile((current) => ({ ...current, profilePhotoDataUrl: String(reader.result) }));
@@ -86,7 +97,7 @@ export default function Profile() {
               <h2 className="text-xl font-bold text-slate-900">{profile.fullName || user?.username}</h2>
               <p className="text-slate-500">{roleLabel}</p>
               <div className="mt-3 flex gap-2">
-                <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={uploadPhoto} />
+                <input ref={fileInputRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={uploadPhoto} />
                 <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>Upload Photo</Button>
                 <Button variant="ghost" size="sm" className="text-red-600" disabled={!profile.profilePhotoDataUrl} onClick={() => setProfile((current) => ({ ...current, profilePhotoDataUrl: undefined }))}>Remove</Button>
               </div>

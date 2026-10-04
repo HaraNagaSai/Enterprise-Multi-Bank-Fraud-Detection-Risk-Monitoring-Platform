@@ -15,11 +15,6 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.time.Instant;
-import lombok.Getter;
-import lombok.Setter;
-
-@Getter
-@Setter
 @Entity
 @Table(name = "security_alerts")
 public class SecurityAlert {
@@ -59,4 +54,25 @@ public class SecurityAlert {
     private Instant createdAt = Instant.now();
 
     private Instant resolvedAt;
+
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
+    public SecurityIncidentType getEventType() { return eventType; }
+    public void setEventType(SecurityIncidentType eventType) { this.eventType = eventType; }
+    public RiskLevel getSeverity() { return severity; }
+    public void setSeverity(RiskLevel severity) { this.severity = severity; }
+    public String getDescription() { return description; }
+    public void setDescription(String description) { this.description = description; }
+    public SecurityIncidentStatus getStatus() { return status; }
+    public void setStatus(SecurityIncidentStatus status) { this.status = status; }
+    public User getUser() { return user; }
+    public void setUser(User user) { this.user = user; }
+    public Bank getBank() { return bank; }
+    public void setBank(Bank bank) { this.bank = bank; }
+    public Branch getBranch() { return branch; }
+    public void setBranch(Branch branch) { this.branch = branch; }
+    public Instant getCreatedAt() { return createdAt; }
+    public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
+    public Instant getResolvedAt() { return resolvedAt; }
+    public void setResolvedAt(Instant resolvedAt) { this.resolvedAt = resolvedAt; }
 }

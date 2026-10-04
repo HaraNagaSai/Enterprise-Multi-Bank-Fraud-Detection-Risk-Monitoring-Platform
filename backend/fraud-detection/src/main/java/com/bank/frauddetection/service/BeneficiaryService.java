@@ -45,8 +45,17 @@ public class BeneficiaryService {
     @Transactional(readOnly = true)
     public List<BeneficiaryResponse> list(String actorUsername) {
         User actor = findUser(actorUsername);
-        return beneficiaryRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt")).stream()
-                .filter(beneficiary -> canAccess(actor, beneficiary.getAccount()))
+        List<Beneficiary> beneficiaries;
+        if (isPlatform(actor)) {
+            beneficiaries = beneficiaryRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt"));
+        } else if (actor.getBank() == null) {
+            throw new BusinessException("User is not assigned to a bank");
+        } else if (actor.getBranch() != null) {
+            beneficiaries = beneficiaryRepository.findByAccountBranchIdOrderByCreatedAtDesc(actor.getBranch().getId());
+        } else {
+            beneficiaries = beneficiaryRepository.findByAccountBankIdOrderByCreatedAtDesc(actor.getBank().getId());
+        }
+        return beneficiaries.stream()
                 .map(this::toResponse)
                 .toList();
     }

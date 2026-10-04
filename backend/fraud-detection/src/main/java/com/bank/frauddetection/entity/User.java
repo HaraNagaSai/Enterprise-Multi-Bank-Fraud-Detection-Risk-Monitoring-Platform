@@ -33,6 +33,9 @@ public class User {
     @Column(nullable = false, unique = true, length = 160)
     private String email;
 
+    @Column(length = 30)
+    private String phone;
+
     @Column(nullable = false)
     private String passwordHash;
 
@@ -69,9 +72,6 @@ public class User {
 
     private Instant temporaryPasswordExpiresAt;
 
-    @Column(length = 160)
-    private String visibleTemporaryPassword;
-
     private Instant lastLoginAt;
 
     private int failedLoginAttempts = 0;
@@ -84,6 +84,11 @@ public class User {
     private String mfaSecret;
 
     private Instant mfaEnabledAt;
+
+    @Column(length = 64)
+    private String mfaChallengeHash;
+
+    private Instant mfaChallengeExpiresAt;
 
     @Column(columnDefinition = "text")
     private String profilePhotoDataUrl;
@@ -123,6 +128,14 @@ public class User {
 
     public void setEmail(String email) {
         this.email = email;
+    }
+
+    public String getPhone() {
+        return phone;
+    }
+
+    public void setPhone(String phone) {
+        this.phone = phone;
     }
 
     public String getPasswordHash() {
@@ -217,14 +230,6 @@ public class User {
         this.temporaryPasswordExpiresAt = temporaryPasswordExpiresAt;
     }
 
-    public String getVisibleTemporaryPassword() {
-        return visibleTemporaryPassword;
-    }
-
-    public void setVisibleTemporaryPassword(String visibleTemporaryPassword) {
-        this.visibleTemporaryPassword = visibleTemporaryPassword;
-    }
-
     public Instant getLastLoginAt() {
         return lastLoginAt;
     }
@@ -273,6 +278,22 @@ public class User {
         this.mfaEnabledAt = mfaEnabledAt;
     }
 
+    public String getMfaChallengeHash() {
+        return mfaChallengeHash;
+    }
+
+    public void setMfaChallengeHash(String mfaChallengeHash) {
+        this.mfaChallengeHash = mfaChallengeHash;
+    }
+
+    public Instant getMfaChallengeExpiresAt() {
+        return mfaChallengeExpiresAt;
+    }
+
+    public void setMfaChallengeExpiresAt(Instant mfaChallengeExpiresAt) {
+        this.mfaChallengeExpiresAt = mfaChallengeExpiresAt;
+    }
+
     public String getProfilePhotoDataUrl() {
         return profilePhotoDataUrl;
     }
@@ -310,6 +331,6 @@ public class User {
     }
 
     public void setRoles(Set<Role> roles) {
-        this.roles = roles;
+        this.roles = roles == null ? new HashSet<>() : new HashSet<>(roles);
     }
 }

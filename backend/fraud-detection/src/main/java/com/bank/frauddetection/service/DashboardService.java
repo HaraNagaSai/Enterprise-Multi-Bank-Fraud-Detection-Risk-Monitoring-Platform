@@ -22,9 +22,7 @@ import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.stream.Collectors;
-import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -49,11 +47,6 @@ public class DashboardService {
     }
 
     @Transactional(readOnly = true)
-    public DashboardStatsResponse stats() {
-        return stats(null);
-    }
-
-    @Transactional(readOnly = true)
     public DashboardStatsResponse stats(String actorUsername) {
         TenantScope scope = actorUsername == null ? new TenantScope(null, null) : resolveScope(findUser(actorUsername));
         List<Transaction> transactions = scopedTransactions(scope, null);
@@ -71,11 +64,6 @@ public class DashboardService {
                 countRisk(transactions, RiskLevel.CRITICAL),
                 recentTransactions.stream().map(Transaction::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add)
         );
-    }
-
-    @Transactional(readOnly = true)
-    public DashboardChartResponse charts() {
-        return charts(null);
     }
 
     @Transactional(readOnly = true)
@@ -97,12 +85,7 @@ public class DashboardService {
     }
 
     private List<Transaction> scopedTransactions(TenantScope scope, java.time.Instant fromDate) {
-        return transactionRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt"))
-                .stream()
-                .filter(transaction -> scope.bankId() == null || transaction.getBank() != null && Objects.equals(transaction.getBank().getId(), scope.bankId()))
-                .filter(transaction -> scope.branchId() == null || transaction.getBranch() != null && Objects.equals(transaction.getBranch().getId(), scope.branchId()))
-                .filter(transaction -> fromDate == null || !transaction.getCreatedAt().isBefore(fromDate))
-                .toList();
+        return transactionRepository.search(null, null, null, scope.bankId(), scope.branchId(), fromDate, null);
     }
 
     private long countRisk(List<Transaction> transactions, RiskLevel riskLevel) {

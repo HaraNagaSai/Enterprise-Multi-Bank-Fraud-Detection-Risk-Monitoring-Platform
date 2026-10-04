@@ -1,7 +1,7 @@
 {
-  "trained_at": "2026-06-13T05:33:58.054527+00:00",
-  "source_dataset": "C:\\Users\\HP Victus\\Music\\fraud detection system\\ml-service\\training\\Synthetic Financial Datasets.csv",
-  "cleaned_sample": "C:\\Users\\HP Victus\\Music\\fraud detection system\\ml-service\\training\\cleaned_transactions_sample.csv",
+  "trained_at": "2026-08-10T08:00:12.366043+00:00",
+  "source_dataset": "Synthetic Financial Datasets.csv",
+  "cleaned_sample": "training/cleaned_transactions_sample.csv",
   "features": [
     "amount",
     "oldbalanceOrg",
@@ -28,39 +28,39 @@
     "estimator": "xgboost.XGBClassifier"
   },
   "evaluation": {
-    "threshold": 0.9182668328285217,
-    "roc_auc": 0.9990170967741935,
-    "average_precision": 0.9918348399125708,
+    "threshold": 0.9116227030754089,
+    "roc_auc": 0.9989424467437615,
+    "average_precision": 0.991407073865793,
     "confusion_matrix": {
-      "true_negative": 49919,
-      "false_positive": 81,
-      "false_negative": 30,
-      "true_positive": 1613
+      "true_negative": 49911,
+      "false_positive": 89,
+      "false_negative": 28,
+      "true_positive": 1615
     },
     "classification_report": {
       "0": {
-        "precision": 0.9993993873751226,
-        "recall": 0.99838,
-        "f1-score": 0.9988894336111417,
+        "precision": 0.9994393159654779,
+        "recall": 0.99822,
+        "f1-score": 0.9988292858643772,
         "support": 50000.0
       },
       "1": {
-        "precision": 0.9521841794569067,
-        "recall": 0.9817407181984176,
-        "f1-score": 0.9667365897512736,
+        "precision": 0.9477699530516432,
+        "recall": 0.9829580036518564,
+        "f1-score": 0.9650433223782492,
         "support": 1643.0
       },
-      "accuracy": 0.9978506283523421,
+      "accuracy": 0.9977344461011173,
       "macro avg": {
-        "precision": 0.9757917834160146,
-        "recall": 0.9900603590992088,
-        "f1-score": 0.9828130116812077,
+        "precision": 0.9736046345085605,
+        "recall": 0.9905890018259282,
+        "f1-score": 0.9819363041213132,
         "support": 51643.0
       },
       "weighted avg": {
-        "precision": 0.9978972556900998,
-        "recall": 0.9978506283523421,
-        "f1-score": 0.9978665046089195,
+        "precision": 0.9977954772406279,
+        "recall": 0.9977344461011173,
+        "f1-score": 0.9977543998583801,
         "support": 51643.0
       }
     }
@@ -68,53 +68,53 @@
   "feature_importance": [
     {
       "feature": "type_CASH_IN",
-      "importance": 0.38349097967147827,
-      "normalizedImportance": 0.38349094516149485
+      "importance": 0.34508004784584045,
+      "normalizedImportance": 0.345080041096843
     },
     {
       "feature": "newbalanceOrig",
-      "importance": 0.3098491430282593,
-      "normalizedImportance": 0.30984911514523367
+      "importance": 0.3305776119232178,
+      "normalizedImportance": 0.33057760545785564
     },
     {
       "feature": "type_PAYMENT",
-      "importance": 0.15647606551647186,
-      "normalizedImportance": 0.15647605143534163
+      "importance": 0.16751399636268616,
+      "normalizedImportance": 0.16751399308648532
     },
     {
       "feature": "oldbalanceOrg",
-      "importance": 0.05773989483714104,
-      "normalizedImportance": 0.05773988964118358
+      "importance": 0.06221099570393562,
+      "normalizedImportance": 0.06221099448722705
     },
     {
       "feature": "amount",
-      "importance": 0.02825280837714672,
-      "normalizedImportance": 0.02825280583470374
+      "importance": 0.029950032010674477,
+      "normalizedImportance": 0.02995003142491853
     },
     {
       "feature": "type_TRANSFER",
-      "importance": 0.024109069257974625,
-      "normalizedImportance": 0.024109067088422732
+      "importance": 0.024025125429034233,
+      "normalizedImportance": 0.024025124959156267
     },
     {
       "feature": "newbalanceDest",
-      "importance": 0.0160971786826849,
-      "normalizedImportance": 0.01609717723411531
+      "importance": 0.017467446625232697,
+      "normalizedImportance": 0.01746744628360833
     },
     {
       "feature": "type_CASH_OUT",
-      "importance": 0.015897313132882118,
-      "normalizedImportance": 0.01589731170229824
+      "importance": 0.015376939438283443,
+      "normalizedImportance": 0.015376939137544742
     },
     {
       "feature": "oldbalanceDest",
-      "importance": 0.006483243312686682,
-      "normalizedImportance": 0.006483242729265868
+      "importance": 0.0063438634388148785,
+      "normalizedImportance": 0.006343863314743033
     },
     {
       "feature": "type_DEBIT",
-      "importance": 0.0016043941723182797,
-      "normalizedImportance": 0.0016043940279403953
+      "importance": 0.0014539607800543308,
+      "normalizedImportance": 0.001453960751618095
     }
   ]
 }

@@ -55,8 +55,17 @@ public class SecurityIncidentService {
     @Transactional(readOnly = true)
     public List<SecurityAlertResponse> list(String actorUsername) {
         User actor = findUser(actorUsername);
-        return securityAlertRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt")).stream()
-                .filter(alert -> canAccess(actor, alert))
+        List<SecurityAlert> alerts;
+        if (isPlatform(actor)) {
+            alerts = securityAlertRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt"));
+        } else if (actor.getBank() == null) {
+            throw new BusinessException("User is not assigned to a bank");
+        } else if (actor.getBranch() != null) {
+            alerts = securityAlertRepository.findByBranchIdOrderByCreatedAtDesc(actor.getBranch().getId());
+        } else {
+            alerts = securityAlertRepository.findByBankIdOrderByCreatedAtDesc(actor.getBank().getId());
+        }
+        return alerts.stream()
                 .map(this::toResponse)
                 .toList();
     }
@@ -69,6 +78,11 @@ public class SecurityIncidentService {
         }
         User targetUser = request.userId() == null ? null : userRepository.findById(request.userId())
                 .orElseThrow(() -> new ResourceNotFoundException("User not found: " + request.userId()));
+        if (targetUser != null && !isPlatform(actor)
+                && (actor.getBank() == null || targetUser.getBank() == null
+                || !Objects.equals(actor.getBank().getId(), targetUser.getBank().getId()))) {
+            throw new BusinessException("Cannot create an incident for another bank's user");
+        }
         Bank bank = resolveBank(actor, request.bankId(), targetUser);
         Branch branch = resolveBranch(actor, bank, request.branchId(), targetUser);
         return createInternal(request.eventType(), request.severity(), request.description(), targetUser, bank, branch, actor);

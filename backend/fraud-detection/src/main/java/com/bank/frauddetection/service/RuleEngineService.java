@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 public class RuleEngineService {
 
     private static final BigDecimal INDIVIDUAL_HIGH_AMOUNT = new BigDecimal("500000");
+    private static final BigDecimal BALANCE_TOLERANCE = new BigDecimal("1.00");
 
     public FraudAnalysisResponse analyze(Transaction transaction, double mlProbability) {
         List<String> rules = new ArrayList<>();
@@ -63,24 +64,24 @@ public class RuleEngineService {
             adjustment -= 15;
             rules.add("TRUSTED_BENEFICIARY:-15");
         } else {
-            adjustment += 15;
-            rules.add("NEW_BENEFICIARY:+15");
+            adjustment += 10;
+            rules.add("NEW_BENEFICIARY:+10");
         }
 
         if (transaction.isKnownDevice()) {
             adjustment -= 10;
             rules.add("KNOWN_DEVICE:-10");
         } else {
-            adjustment += 15;
-            rules.add("NEW_DEVICE:+15");
+            adjustment += 10;
+            rules.add("NEW_DEVICE:+10");
         }
 
         if (transaction.isKnownLocation()) {
             adjustment -= 10;
             rules.add("KNOWN_LOCATION:-10");
         } else {
-            adjustment += 15;
-            rules.add("NEW_LOCATION:+15");
+            adjustment += 10;
+            rules.add("NEW_LOCATION:+10");
         }
 
         Integer hour = transaction.getTransactionHour();
@@ -104,6 +105,8 @@ public class RuleEngineService {
             adjustment -= 5;
             rules.add("NORMAL_DAILY_TRANSACTION_PATTERN:-5");
         }
+
+        adjustment += balanceConsistencyAdjustment(transaction, rules);
 
         return adjustment;
     }
@@ -132,5 +135,37 @@ public class RuleEngineService {
             }
             case RETAIL, SME -> 0;
         };
+    }
+
+    private int balanceConsistencyAdjustment(Transaction transaction, List<String> rules) {
+        int adjustment = 0;
+
+        if (hasOriginBalanceMismatch(transaction)) {
+            adjustment += 20;
+            rules.add("ORIGIN_BALANCE_MISMATCH:+20");
+        }
+
+        if (hasDestinationBalanceMismatch(transaction)) {
+            adjustment += 10;
+            rules.add("DESTINATION_BALANCE_MISMATCH:+10");
+        }
+
+        return adjustment;
+    }
+
+    private boolean hasOriginBalanceMismatch(Transaction transaction) {
+        if (transaction.getOldbalanceOrg() == null || transaction.getNewbalanceOrig() == null) {
+            return false;
+        }
+        BigDecimal expected = transaction.getOldbalanceOrg().subtract(transaction.getAmount());
+        return expected.subtract(transaction.getNewbalanceOrig()).abs().compareTo(BALANCE_TOLERANCE) > 0;
+    }
+
+    private boolean hasDestinationBalanceMismatch(Transaction transaction) {
+        if (transaction.getOldbalanceDest() == null || transaction.getNewbalanceDest() == null) {
+            return false;
+        }
+        BigDecimal expected = transaction.getOldbalanceDest().add(transaction.getAmount());
+        return expected.subtract(transaction.getNewbalanceDest()).abs().compareTo(BALANCE_TOLERANCE) > 0;
     }
 }

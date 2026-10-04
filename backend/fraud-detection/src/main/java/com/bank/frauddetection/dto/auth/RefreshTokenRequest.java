@@ -1,8 +1,13 @@
 package com.bank.frauddetection.dto.auth;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 
 public record RefreshTokenRequest(
-        @NotBlank String refreshToken
+        @NotBlank @Size(max = 128) String refreshToken
 ) {
+    @Override
+    public String toString() {
+        return "RefreshTokenRequest[refreshToken=<redacted>]";
+    }
 }

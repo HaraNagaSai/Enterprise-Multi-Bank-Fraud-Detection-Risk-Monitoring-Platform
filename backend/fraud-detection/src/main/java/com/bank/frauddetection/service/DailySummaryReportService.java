@@ -90,15 +90,9 @@ public class DailySummaryReportService {
     }
 
     private Summary buildSummary(Instant start, Instant end) {
-        List<Transaction> todaysTransactions = transactionRepository.findAll().stream()
-                .filter(transaction -> !transaction.getCreatedAt().isBefore(start) && transaction.getCreatedAt().isBefore(end))
-                .toList();
-        List<FraudCase> todaysCases = fraudCaseRepository.findAll().stream()
-                .filter(fraudCase -> !fraudCase.getCreatedAt().isBefore(start) && fraudCase.getCreatedAt().isBefore(end))
-                .toList();
-        List<Alert> todaysAlerts = alertRepository.findAll().stream()
-                .filter(alert -> !alert.getCreatedAt().isBefore(start) && alert.getCreatedAt().isBefore(end))
-                .toList();
+        List<Transaction> todaysTransactions = transactionRepository.findByCreatedAtGreaterThanEqualAndCreatedAtLessThan(start, end);
+        List<FraudCase> todaysCases = fraudCaseRepository.findByCreatedAtGreaterThanEqualAndCreatedAtLessThan(start, end);
+        List<Alert> todaysAlerts = alertRepository.findByCreatedAtGreaterThanEqualAndCreatedAtLessThan(start, end);
 
         long approved = todaysTransactions.stream().filter(transaction -> transaction.getFraudDecision() == FraudDecision.APPROVE).count();
         long review = todaysTransactions.stream().filter(transaction -> transaction.getFraudDecision() == FraudDecision.REVIEW).count();

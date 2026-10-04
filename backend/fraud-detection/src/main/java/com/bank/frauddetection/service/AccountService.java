@@ -53,8 +53,17 @@ public class AccountService {
     @Transactional(readOnly = true)
     public List<AccountResponse> list(String actorUsername) {
         User actor = findUser(actorUsername);
-        return accountRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt")).stream()
-                .filter(account -> canAccess(actor, account))
+        List<Account> accounts;
+        if (isPlatform(actor)) {
+            accounts = accountRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt"));
+        } else if (actor.getBank() == null) {
+            throw new BusinessException("User is not assigned to a bank");
+        } else if (actor.getBranch() != null) {
+            accounts = accountRepository.findByBranchIdOrderByCreatedAtDesc(actor.getBranch().getId());
+        } else {
+            accounts = accountRepository.findByBankIdOrderByCreatedAtDesc(actor.getBank().getId());
+        }
+        return accounts.stream()
                 .map(this::toResponse)
                 .toList();
     }

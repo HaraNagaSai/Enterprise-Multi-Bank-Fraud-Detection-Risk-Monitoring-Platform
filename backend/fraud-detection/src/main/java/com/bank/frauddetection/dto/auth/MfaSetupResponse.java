@@ -5,4 +5,8 @@ public record MfaSetupResponse(
         String otpAuthUri,
         String qrCodeUrl
 ) {
+    @Override
+    public String toString() {
+        return "MfaSetupResponse[secret=<redacted>, otpAuthUri=<redacted>, qrCodeUrl=<redacted>]";
+    }
 }

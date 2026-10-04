@@ -8,6 +8,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
@@ -20,19 +23,25 @@ public class MlServiceClient {
     private final RestTemplate restTemplate;
     private final URI predictionUri;
     private final boolean enabled;
+    private final String apiKey;
 
     public MlServiceClient(
             @Value("${app.ml-service.url:http://localhost:8000}") String mlServiceUrl,
             @Value("${app.ml-service.enabled:true}") boolean enabled,
+            @Value("${app.ml-service.api-key}") String apiKey,
             @Value("${app.ml-service.connect-timeout-ms:2000}") long connectTimeoutMs,
             @Value("${app.ml-service.read-timeout-ms:5000}") long readTimeoutMs
     ) {
+        if (enabled && (apiKey == null || apiKey.length() < 32)) {
+            throw new IllegalArgumentException("ML service API key must contain at least 32 characters");
+        }
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofMillis(connectTimeoutMs));
         factory.setReadTimeout(Duration.ofMillis(readTimeoutMs));
         this.restTemplate = new RestTemplate(factory);
         this.predictionUri = URI.create(trimTrailingSlash(mlServiceUrl) + "/predict");
         this.enabled = enabled;
+        this.apiKey = apiKey;
     }
 
     public double predictFraudProbability(Transaction transaction) {
@@ -52,7 +61,7 @@ public class MlServiceClient {
             );
             MlPredictionResponse response = restTemplate.postForObject(
                     predictionUri,
-                    request,
+                    new HttpEntity<>(request, requestHeaders()),
                     MlPredictionResponse.class
             );
             if (response == null) {
@@ -96,6 +105,13 @@ public class MlServiceClient {
             return 0.0;
         }
         return Math.max(0.0, Math.min(1.0, probability));
+    }
+
+    private HttpHeaders requestHeaders() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.set("X-ML-API-Key", apiKey);
+        return headers;
     }
 
     private static String trimTrailingSlash(String value) {

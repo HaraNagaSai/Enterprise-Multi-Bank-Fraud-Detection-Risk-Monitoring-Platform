@@ -8,4 +8,8 @@ public record MfaVerifyRequest(
         @Pattern(regexp = "\\d{6}", message = "MFA code must be 6 digits")
         String code
 ) {
+    @Override
+    public String toString() {
+        return "MfaVerifyRequest[code=<redacted>]";
+    }
 }

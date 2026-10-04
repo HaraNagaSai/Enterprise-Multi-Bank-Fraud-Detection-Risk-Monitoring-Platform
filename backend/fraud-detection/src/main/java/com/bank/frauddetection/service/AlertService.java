@@ -1,5 +1,6 @@
 package com.bank.frauddetection.service;
 
+import com.bank.frauddetection.agent.service.AlertPrioritizationAgentService;
 import com.bank.frauddetection.dto.alert.AlertResponse;
 import com.bank.frauddetection.entity.Alert;
 import com.bank.frauddetection.entity.FraudCase;
@@ -15,10 +16,8 @@ import com.bank.frauddetection.repository.AlertRepository;
 import com.bank.frauddetection.repository.UserRepository;
 import java.time.Instant;
 import java.util.List;
-import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,17 +30,20 @@ public class AlertService {
     private final UserRepository userRepository;
     private final EmailNotificationService emailNotificationService;
     private final NotificationService notificationService;
+    private final AlertPrioritizationAgentService alertPrioritizationAgentService;
 
     public AlertService(
             AlertRepository alertRepository,
             UserRepository userRepository,
             EmailNotificationService emailNotificationService,
-            NotificationService notificationService
+            NotificationService notificationService,
+            AlertPrioritizationAgentService alertPrioritizationAgentService
     ) {
         this.alertRepository = alertRepository;
         this.userRepository = userRepository;
         this.emailNotificationService = emailNotificationService;
         this.notificationService = notificationService;
+        this.alertPrioritizationAgentService = alertPrioritizationAgentService;
     }
 
     @Transactional
@@ -64,6 +66,9 @@ public class AlertService {
         );
         notificationService.notifyPlatformUsers(NotificationType.NEW_FRAUD_ALERT, saved.getSeverity() + " fraud alert created for " + saved.getTransaction().getReference());
         sendCriticalAlertEmails(saved);
+        // Trigger alert prioritization agent asynchronously
+        Long bankId = saved.getTransaction().getBank() == null ? null : saved.getTransaction().getBank().getId();
+        alertPrioritizationAgentService.prioritizeAsync(saved.getId(), bankId);
         return saved;
     }
 
@@ -118,28 +123,12 @@ public class AlertService {
     }
 
     @Transactional(readOnly = true)
-    public List<AlertResponse> list(AlertStatus status) {
-        List<Alert> alerts = status == null
-                ? alertRepository.findTop10ByOrderByCreatedAtDesc()
-                : alertRepository.findByStatusOrderByCreatedAtDesc(status);
-        return alerts.stream().map(this::toResponse).toList();
-    }
-
-    @Transactional(readOnly = true)
     public List<AlertResponse> list(AlertStatus status, String actorUsername) {
         TenantScope scope = resolveScope(findUser(actorUsername));
-        List<Alert> alerts = alertRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt"))
+        return alertRepository.search(status, scope.bankId(), scope.branchId())
                 .stream()
-                .filter(alert -> status == null || alert.getStatus() == status)
-                .filter(alert -> scope.bankId() == null || alert.getTransaction().getBank() != null && Objects.equals(alert.getTransaction().getBank().getId(), scope.bankId()))
-                .filter(alert -> scope.branchId() == null || alert.getTransaction().getBranch() != null && Objects.equals(alert.getTransaction().getBranch().getId(), scope.branchId()))
+                .map(this::toResponse)
                 .toList();
-        return alerts.stream().map(this::toResponse).toList();
-    }
-
-    @Transactional
-    public AlertResponse updateStatus(Long id, AlertStatus status, String assignedTo) {
-        return updateStatus(id, status, assignedTo, null);
     }
 
     @Transactional

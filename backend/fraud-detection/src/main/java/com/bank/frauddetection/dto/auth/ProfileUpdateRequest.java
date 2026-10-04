@@ -7,6 +7,6 @@ import jakarta.validation.constraints.Size;
 public record ProfileUpdateRequest(
         @NotBlank @Size(max = 140) String fullName,
         @NotBlank @Email @Size(max = 160) String email,
-        String profilePhotoDataUrl
+        @Size(max = 1_500_000) String profilePhotoDataUrl
 ) {
 }

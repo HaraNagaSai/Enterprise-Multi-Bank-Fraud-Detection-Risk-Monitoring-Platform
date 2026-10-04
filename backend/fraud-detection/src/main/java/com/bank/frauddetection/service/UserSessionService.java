@@ -3,7 +3,8 @@ package com.bank.frauddetection.service;
 import com.bank.frauddetection.dto.auth.UserSessionResponse;
 import com.bank.frauddetection.entity.User;
 import com.bank.frauddetection.entity.UserSession;
-import com.bank.frauddetection.exception.BusinessException;
+import com.bank.frauddetection.enums.UserStatus;
+import com.bank.frauddetection.exception.UnauthorizedException;
 import com.bank.frauddetection.repository.UserSessionRepository;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -50,17 +51,19 @@ public class UserSessionService {
     }
 
     @Transactional
-    public UserSession useRefreshToken(String refreshToken) {
+    public CreatedSession rotateRefreshToken(String refreshToken) {
         UserSession session = userSessionRepository.findByRefreshTokenHashAndRevokedAtIsNull(hash(refreshToken))
-                .orElseThrow(() -> new BusinessException("Refresh token is invalid or expired"));
+                .orElseThrow(() -> new UnauthorizedException("Refresh token is invalid or expired"));
         Instant now = Instant.now();
-        if (!isActive(session, now)) {
+        if (!isActive(session, now) || !canAuthenticate(session.getUser(), now)) {
             session.setRevokedAt(now);
             userSessionRepository.save(session);
-            throw new BusinessException("Session timed out. Please log in again.");
+            throw new UnauthorizedException("Session is invalid or expired");
         }
+        String nextRefreshToken = generateRefreshToken();
+        session.setRefreshTokenHash(hash(nextRefreshToken));
         touch(session, now);
-        return userSessionRepository.save(session);
+        return new CreatedSession(userSessionRepository.save(session), nextRefreshToken);
     }
 
     @Transactional
@@ -133,6 +136,15 @@ public class UserSessionService {
 
     private boolean isActive(UserSession session, Instant now) {
         return session.getRevokedAt() == null && effectiveExpiresAt(session, session.getLastSeenAt()).isAfter(now);
+    }
+
+    private boolean canAuthenticate(User user, Instant now) {
+        if (!user.isEnabled() || user.getStatus() == UserStatus.INACTIVE) {
+            return false;
+        }
+        return user.getStatus() != UserStatus.LOCKED
+                || user.getAccountLockedUntil() == null
+                || !user.getAccountLockedUntil().isAfter(now);
     }
 
     private void touch(UserSession session, Instant now) {

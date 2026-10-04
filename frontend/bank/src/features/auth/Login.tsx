@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, Link } from 'react-router-dom';
 import { ShieldCheck } from 'lucide-react';
 import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
@@ -7,17 +7,31 @@ import { authService } from '../../services/authService';
 
 const DEV_USERNAME = import.meta.env.DEV ? 'superadmin' : '';
 
+type RedirectLocation = {
+  pathname?: string;
+  search?: string;
+  hash?: string;
+};
+
+type LoginLocationState = {
+  from?: RedirectLocation;
+  reason?: string;
+};
+
+const redirectTarget = (from?: RedirectLocation) => {
+  const pathname = from?.pathname || '/dashboard';
+  return `${pathname}${from?.search || ''}${from?.hash || ''}`;
+};
+
 export default function Login() {
   const [username, setUsername] = useState(DEV_USERNAME);
   const [password, setPassword] = useState('');
-  const [mfaCode, setMfaCode] = useState('');
-  const [mfaRequired, setMfaRequired] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
-  const locationState = location.state as { from?: { pathname?: string }; reason?: string } | null;
-  const from = locationState?.from?.pathname || '/dashboard';
+  const locationState = location.state as LoginLocationState | null;
+  const from = redirectTarget(locationState?.from);
   const notice = locationState?.reason === 'session-timeout' ? 'Your session timed out. Sign in again to continue.' : '';
 
   const handleSubmit = async (event: FormEvent) => {
@@ -25,20 +39,28 @@ export default function Login() {
     setLoading(true);
     setError('');
     try {
+      const nextUsername = username.trim();
       const response = await authService.login({
-        username: username.trim(),
-        password: password.trim(),
-        mfaCode: mfaRequired ? mfaCode.trim() : undefined,
+        username: nextUsername,
+        password,
       });
       if (response.mfaRequired) {
-        setMfaRequired(true);
-        setMfaCode('');
-        setError('');
+        if (!response.mfaChallengeToken) {
+          setError('The server did not issue an MFA challenge. Try signing in again.');
+          return;
+        }
+        navigate('/login/mfa', {
+          state: {
+            username: nextUsername,
+            challengeToken: response.mfaChallengeToken,
+            from,
+          },
+        });
         return;
       }
       navigate(response.mustChangePassword ? '/dashboard/settings?forcePasswordChange=true' : from, { replace: true });
     } catch {
-      setError(mfaRequired ? 'Invalid MFA code. Check your authenticator app and try again.' : 'Login failed. Check your username, password, and backend server.');
+      setError('Login failed. Check your username, password, and backend server.');
     } finally {
       setLoading(false);
     }
@@ -65,13 +87,11 @@ export default function Login() {
             <span className="text-sm font-medium text-slate-700">Username or email</span>
             <input
               value={username}
-              onChange={(event) => {
-                setUsername(event.target.value);
-                setMfaRequired(false);
-              }}
+              onChange={(event) => setUsername(event.target.value)}
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
               required
-              disabled={mfaRequired}
+              autoComplete="username"
+              placeholder="Enter your username or email"
             />
           </label>
 
@@ -79,41 +99,23 @@ export default function Login() {
             <span className="text-sm font-medium text-slate-700">Password</span>
             <input
               value={password}
-              onChange={(event) => {
-                setPassword(event.target.value);
-                setMfaRequired(false);
-              }}
+              onChange={(event) => setPassword(event.target.value)}
               type="password"
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
               required
-              disabled={mfaRequired}
+              autoComplete="current-password"
             />
           </label>
 
-          {mfaRequired && (
-            <label className="block">
-              <span className="text-sm font-medium text-slate-700">Authenticator code</span>
-              <input
-                value={mfaCode}
-                onChange={(event) => setMfaCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
-                inputMode="numeric"
-                pattern="\d{6}"
-                autoComplete="one-time-code"
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm tracking-[0.3em] outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                required
-              />
-            </label>
-          )}
+          <div className="flex justify-end -mt-1">
+            <Link to="/forgot-password" className="text-sm text-blue-600 hover:text-blue-700">
+              Forgot password?
+            </Link>
+          </div>
 
           <Button type="submit" className="w-full" disabled={loading}>
-            {loading ? 'Signing in...' : mfaRequired ? 'Verify code' : 'Sign in'}
+            {loading ? 'Signing in...' : 'Sign in'}
           </Button>
-
-          {mfaRequired && (
-            <Button type="button" variant="ghost" className="w-full" onClick={() => setMfaRequired(false)}>
-              Use a different account
-            </Button>
-          )}
 
           <p className="text-sm text-slate-500 text-center">
             Use the temporary credentials issued by your platform or bank administrator.

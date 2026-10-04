@@ -19,6 +19,13 @@ public record AuthResponse(
         boolean mustChangePassword,
         boolean mfaEnabled,
         boolean mfaRequired,
+        String mfaChallengeToken,
         int sessionTimeoutMinutes
 ) {
+    @Override
+    public String toString() {
+        return "AuthResponse[token=<redacted>, refreshToken=<redacted>, sessionId=" + sessionId
+                + ", userId=" + userId + ", username=" + username + ", mfaRequired=" + mfaRequired
+                + ", mfaChallengeToken=<redacted>]";
+    }
 }

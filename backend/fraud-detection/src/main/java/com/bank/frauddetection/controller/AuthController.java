@@ -2,16 +2,21 @@ package com.bank.frauddetection.controller;
 
 import com.bank.frauddetection.dto.auth.AuthResponse;
 import com.bank.frauddetection.dto.auth.ChangePasswordRequest;
+import com.bank.frauddetection.dto.auth.ForgotPasswordRequest;
+import com.bank.frauddetection.dto.auth.ForgotPasswordResponse;
 import com.bank.frauddetection.dto.auth.LoginRequest;
 import com.bank.frauddetection.dto.auth.MfaSetupResponse;
+import com.bank.frauddetection.dto.auth.MfaLoginRequest;
 import com.bank.frauddetection.dto.auth.MfaVerifyRequest;
 import com.bank.frauddetection.dto.auth.ProfileResponse;
 import com.bank.frauddetection.dto.auth.ProfileUpdateRequest;
 import com.bank.frauddetection.dto.auth.RefreshTokenRequest;
+import com.bank.frauddetection.dto.auth.ResetPasswordRequest;
 import com.bank.frauddetection.dto.auth.UserSessionResponse;
 import com.bank.frauddetection.dto.auth.UserPreferencesResponse;
 import com.bank.frauddetection.dto.auth.UserPreferencesUpdateRequest;
 import com.bank.frauddetection.service.AuthService;
+import com.bank.frauddetection.service.ForgotPasswordService;
 import jakarta.validation.Valid;
 import jakarta.servlet.http.HttpServletRequest;
 import java.security.Principal;
@@ -28,14 +33,21 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
     private final AuthService authService;
+    private final ForgotPasswordService forgotPasswordService;
 
-    public AuthController(AuthService authService) {
+    public AuthController(AuthService authService, ForgotPasswordService forgotPasswordService) {
         this.authService = authService;
+        this.forgotPasswordService = forgotPasswordService;
     }
 
     @PostMapping("/login")
     public AuthResponse login(@Valid @RequestBody LoginRequest request, HttpServletRequest httpRequest) {
         return authService.login(request, deviceId(httpRequest), httpRequest.getHeader("User-Agent"), ipAddress(httpRequest));
+    }
+
+    @PostMapping("/mfa/complete")
+    public AuthResponse completeMfa(@Valid @RequestBody MfaLoginRequest request, HttpServletRequest httpRequest) {
+        return authService.completeMfa(request, deviceId(httpRequest), httpRequest.getHeader("User-Agent"), ipAddress(httpRequest));
     }
 
     @PostMapping("/refresh")
@@ -98,16 +110,31 @@ public class AuthController {
         return authService.updatePreferences(principal.getName(), request);
     }
 
+    /**
+     * Step 1: Request a password reset OTP via EMAIL or SMS.
+     * Public endpoint — no authentication required.
+     * Always returns 200 OK with generic message (prevents user enumeration).
+     */
+    @PostMapping("/forgot-password")
+    public ForgotPasswordResponse forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
+        return forgotPasswordService.requestOtp(request);
+    }
+
+    /**
+     * Step 2: Submit OTP + new password to complete the reset.
+     * Public endpoint — no authentication required.
+     */
+    @PostMapping("/reset-password")
+    public ForgotPasswordResponse resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
+        return forgotPasswordService.resetPassword(request);
+    }
+
     private String deviceId(HttpServletRequest request) {
         String value = request.getHeader("X-Device-Id");
         return value == null || value.isBlank() ? "browser-session" : value;
     }
 
     private String ipAddress(HttpServletRequest request) {
-        String forwardedFor = request.getHeader("X-Forwarded-For");
-        if (forwardedFor != null && !forwardedFor.isBlank()) {
-            return forwardedFor.split(",")[0].trim();
-        }
         return request.getRemoteAddr();
     }
 

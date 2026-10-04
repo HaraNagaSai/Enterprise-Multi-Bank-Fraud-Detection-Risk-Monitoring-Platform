@@ -3,14 +3,16 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
+import secrets
 import time
 from collections import deque
-from contextlib import suppress
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from starlette.responses import StreamingResponse
 
 from app.predictor import FraudPredictor
@@ -19,13 +21,72 @@ from app.schemas import PredictionRequest, PredictionResponse
 
 MODEL_PATH = Path(__file__).resolve().parent / "model" / "fraud_model.pkl"
 MODEL_RELOAD_INTERVAL_SECONDS = 30
+ENV_PATH = Path(__file__).resolve().parents[1] / ".env"
 
-app = FastAPI(title="Fraud Detection ML Service", version="1.0.0")
+
+def load_local_env(env_path: Path) -> None:
+    if not env_path.exists():
+        return
+
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line.removeprefix("export ").strip()
+        if "=" not in line:
+            continue
+
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
+            value = value[1:-1]
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
+load_local_env(ENV_PATH)
+ML_API_KEY = os.getenv("ML_API_KEY", "").strip()
+if len(ML_API_KEY) < 32:
+    raise RuntimeError("ML_API_KEY must be configured with at least 32 characters")
+
 predictor = FraudPredictor(MODEL_PATH)
 logger = logging.getLogger("uvicorn.error")
 runtime_logs: deque[dict[str, Any]] = deque(maxlen=200)
 model_reload_task: asyncio.Task[None] | None = None
 current_model_mtime: float | None = None
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    global current_model_mtime, model_reload_task
+
+    current_model_mtime = _model_mtime()
+    add_runtime_log(
+        "SERVICE_STARTED",
+        modelLoaded=predictor.is_loaded,
+        modelVersion=predictor.model_version,
+        modelUpdatedAt=_format_timestamp(current_model_mtime),
+        reloadIntervalSeconds=MODEL_RELOAD_INTERVAL_SECONDS,
+    )
+    logger.info(
+        "SERVICE_STARTED model_loaded=%s model_version=%s reload_interval_seconds=%s",
+        predictor.is_loaded,
+        predictor.model_version,
+        MODEL_RELOAD_INTERVAL_SECONDS,
+    )
+    model_reload_task = asyncio.create_task(watch_model_file())
+    try:
+        yield
+    finally:
+        model_reload_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await model_reload_task
+        model_reload_task = None
+
+
+app = FastAPI(title="Fraud Detection ML Service", version="1.0.0", lifespan=lifespan)
 
 
 def _model_mtime() -> float | None:
@@ -48,23 +109,11 @@ def add_runtime_log(event_type: str, status: str = "SUCCESS", **details: Any) ->
         **details,
     }
     runtime_logs.appendleft(entry)
-    print(_terminal_log_line(entry), flush=True)
 
 
-def _terminal_log_line(entry: dict[str, Any]) -> str:
-    detail_text = " ".join(
-        f"{key}={_terminal_value(value)}"
-        for key, value in entry.items()
-        if key not in {"timestamp", "eventType", "status"} and value is not None
-    )
-    base = f"[{entry['timestamp']}] {entry['eventType']} status={entry['status']}"
-    return f"{base} {detail_text}" if detail_text else base
-
-
-def _terminal_value(value: Any) -> str:
-    if isinstance(value, float):
-        return f"{value:.6f}"
-    return str(value).replace("\n", " ")
+def require_api_key(x_ml_api_key: str | None = Header(default=None, alias="X-ML-API-Key")) -> None:
+    if not x_ml_api_key or not secrets.compare_digest(x_ml_api_key, ML_API_KEY):
+        raise HTTPException(status_code=401, detail="Invalid ML service API key")
 
 
 @app.middleware("http")
@@ -149,36 +198,6 @@ async def watch_model_file() -> None:
             logger.exception("MODEL_RELOAD_FAILED")
 
 
-@app.on_event("startup")
-async def startup() -> None:
-    global current_model_mtime, model_reload_task
-
-    current_model_mtime = _model_mtime()
-    add_runtime_log(
-        "SERVICE_STARTED",
-        modelLoaded=predictor.is_loaded,
-        modelPath=str(MODEL_PATH),
-        modelVersion=predictor.model_version,
-        modelUpdatedAt=_format_timestamp(current_model_mtime),
-        reloadIntervalSeconds=MODEL_RELOAD_INTERVAL_SECONDS,
-    )
-    logger.info(
-        "SERVICE_STARTED model_loaded=%s model_version=%s reload_interval_seconds=%s",
-        predictor.is_loaded,
-        predictor.model_version,
-        MODEL_RELOAD_INTERVAL_SECONDS,
-    )
-    model_reload_task = asyncio.create_task(watch_model_file())
-
-
-@app.on_event("shutdown")
-async def shutdown() -> None:
-    if model_reload_task:
-        model_reload_task.cancel()
-        with suppress(asyncio.CancelledError):
-            await model_reload_task
-
-
 @app.get("/")
 def read_root() -> dict[str, str]:
     return {"message": "Fraud Detection ML Service"}
@@ -189,14 +208,13 @@ def health() -> dict[str, object]:
     return {
         "status": "ok" if predictor.is_loaded else "model_not_loaded",
         "model_loaded": predictor.is_loaded,
-        "model_path": str(MODEL_PATH),
         "model_version": predictor.model_version,
         "model_updated_at": _format_timestamp(current_model_mtime or _model_mtime()),
         "reload_interval_seconds": MODEL_RELOAD_INTERVAL_SECONDS,
     }
 
 
-@app.get("/logs")
+@app.get("/logs", dependencies=[Depends(require_api_key)])
 def logs(limit: int = 100) -> dict[str, object]:
     bounded_limit = max(1, min(limit, 200))
     return {
@@ -205,7 +223,7 @@ def logs(limit: int = 100) -> dict[str, object]:
     }
 
 
-@app.get("/logs/stream")
+@app.get("/logs/stream", dependencies=[Depends(require_api_key)])
 async def stream_logs() -> StreamingResponse:
     async def event_stream():
         last_seen: str | None = None
@@ -219,7 +237,7 @@ async def stream_logs() -> StreamingResponse:
     return StreamingResponse(event_stream(), media_type="text/event-stream")
 
 
-@app.get("/model/feature-importance")
+@app.get("/model/feature-importance", dependencies=[Depends(require_api_key)])
 def feature_importance() -> dict[str, object]:
     importance = predictor.feature_importance()
     add_runtime_log(
@@ -230,7 +248,7 @@ def feature_importance() -> dict[str, object]:
     return importance
 
 
-@app.post("/predict", response_model=PredictionResponse)
+@app.post("/predict", response_model=PredictionResponse, dependencies=[Depends(require_api_key)])
 def predict(request: PredictionRequest) -> PredictionResponse:
     try:
         payload = request.model_dump()

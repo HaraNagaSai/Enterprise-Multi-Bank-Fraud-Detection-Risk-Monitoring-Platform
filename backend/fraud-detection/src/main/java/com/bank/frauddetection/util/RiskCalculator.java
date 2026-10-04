@@ -14,6 +14,9 @@ public final class RiskCalculator {
 
     public static RiskLevel levelFor(int score) {
         int normalized = clamp(score);
+        if (normalized >= 90) {
+            return RiskLevel.CRITICAL;
+        }
         if (normalized >= 71) {
             return RiskLevel.HIGH;
         }

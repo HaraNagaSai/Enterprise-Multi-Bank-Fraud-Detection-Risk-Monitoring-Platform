@@ -24,7 +24,6 @@ public record UserResponse(
         PasswordStatus passwordStatus,
         boolean mustChangePassword,
         Instant temporaryPasswordExpiresAt,
-        String visibleTemporaryPassword,
         Instant lastLoginAt,
         int failedLoginAttempts,
         Instant accountLockedUntil

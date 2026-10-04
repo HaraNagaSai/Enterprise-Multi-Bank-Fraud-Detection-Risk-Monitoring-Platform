@@ -18,4 +18,8 @@ public record UserCreateRequest(
         @NotEmpty Set<RoleType> roles,
         boolean enabled
 ) {
+    @Override
+    public String toString() {
+        return "UserCreateRequest[username=" + username + ", email=" + email + ", password=<redacted>, roles=" + roles + "]";
+    }
 }

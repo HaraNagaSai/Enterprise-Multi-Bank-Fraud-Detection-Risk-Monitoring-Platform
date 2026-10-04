@@ -38,6 +38,7 @@ export default function UserManagementPage() {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [copiedUserId, setCopiedUserId] = useState<number | null>(null);
+  const [temporaryCredentials, setTemporaryCredentials] = useState<Record<number, { password: string; expiresAt: string }>>({});
   const [roleEdits, setRoleEdits] = useState<Record<number, EnterpriseRoleType>>({});
   const canCreateBankAdmins = canIssueBankAdmins();
   const canCreateEmployees = canIssueEmployees();
@@ -164,7 +165,11 @@ export default function UserManagementPage() {
       const response = selectedRole === 'BANK_ADMIN'
         ? await userService.createBankAdmin(request)
         : await userService.createEmployee(request);
-      setMessage(`Temporary password for ${response.user.username} is now visible in that user's Password column until they change it.`);
+      setTemporaryCredentials((current) => ({
+        ...current,
+        [response.user.id]: { password: response.temporaryPassword, expiresAt: response.expiresAt },
+      }));
+      setMessage(`Temporary password for ${response.user.username} is shown once below. Copy it before leaving this page.`);
       setForm({ username: '', email: '', fullName: '', bankId: '', branchId: '', employeeId: '', role: selectedRole });
       await loadUsers();
     } catch (error) {
@@ -237,7 +242,11 @@ export default function UserManagementPage() {
     setCopiedUserId(null);
     try {
       const response = await userService.resetPassword(id);
-      setMessage(`New temporary password for ${response.user.username} is visible in that user's Password column.`);
+      setTemporaryCredentials((current) => ({
+        ...current,
+        [response.user.id]: { password: response.temporaryPassword, expiresAt: response.expiresAt },
+      }));
+      setMessage(`New temporary password for ${response.user.username} is shown once below. Copy it before leaving this page.`);
       await loadUsers();
     } catch (error) {
       setError(apiErrorMessage(error, 'Unable to reset password for this user.'));
@@ -245,11 +254,12 @@ export default function UserManagementPage() {
   };
 
   const copyTemporaryPassword = async (user: UserResponse) => {
-    if (!user.visibleTemporaryPassword) {
+    const credential = temporaryCredentials[user.id];
+    if (!credential) {
       return;
     }
-    const expires = user.temporaryPasswordExpiresAt ? new Date(user.temporaryPasswordExpiresAt).toLocaleString() : 'Not set';
-    const value = `Username: ${user.username}\nTemporary password: ${user.visibleTemporaryPassword}\nExpires: ${expires}`;
+    const expires = new Date(credential.expiresAt).toLocaleString();
+    const value = `Username: ${user.username}\nTemporary password: ${credential.password}\nExpires: ${expires}`;
     try {
       await navigator.clipboard.writeText(value);
       setCopiedUserId(user.id);
@@ -369,24 +379,22 @@ export default function UserManagementPage() {
                   <td className="px-6 py-4">
                     <div className="min-w-[240px] space-y-2">
                       <Badge variant={user.passwordStatus === 'TEMPORARY' ? 'warning' : user.passwordStatus === 'EXPIRED' ? 'danger' : 'success'}>{user.passwordStatus}</Badge>
-                      {user.visibleTemporaryPassword && (
+                      {temporaryCredentials[user.id] && (
                         <div className="rounded-md border border-amber-200 bg-amber-50 p-2">
                           <div className="flex items-start justify-between gap-2">
                             <div>
                               <p className="text-xs font-medium text-amber-700">Temporary password</p>
-                              <p className="mt-1 break-all font-mono text-sm font-semibold text-slate-900">{user.visibleTemporaryPassword}</p>
+                              <p className="mt-1 break-all font-mono text-sm font-semibold text-slate-900">{temporaryCredentials[user.id].password}</p>
                             </div>
                             <Button type="button" variant="outline" size="sm" className="h-7 gap-1 bg-white px-2" onClick={() => copyTemporaryPassword(user)}>
                               <Copy className="h-3.5 w-3.5" /> {copiedUserId === user.id ? 'Copied' : 'Copy'}
                             </Button>
                           </div>
-                          {user.temporaryPasswordExpiresAt && (
-                            <p className="mt-2 text-xs text-amber-700">Expires {new Date(user.temporaryPasswordExpiresAt).toLocaleString()}</p>
-                          )}
+                          <p className="mt-2 text-xs text-amber-700">Expires {new Date(temporaryCredentials[user.id].expiresAt).toLocaleString()}</p>
                         </div>
                       )}
-                      {!user.visibleTemporaryPassword && user.passwordStatus === 'TEMPORARY' && (
-                        <p className="text-xs text-slate-500">Reset to generate a visible temporary password.</p>
+                      {!temporaryCredentials[user.id] && user.passwordStatus === 'TEMPORARY' && (
+                        <p className="text-xs text-slate-500">Temporary passwords are never stored. Reset to issue a new one-time credential.</p>
                       )}
                     </div>
                   </td>

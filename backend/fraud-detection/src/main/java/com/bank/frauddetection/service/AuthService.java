@@ -4,11 +4,11 @@ import com.bank.frauddetection.dto.auth.AuthResponse;
 import com.bank.frauddetection.dto.auth.ChangePasswordRequest;
 import com.bank.frauddetection.dto.auth.LoginRequest;
 import com.bank.frauddetection.dto.auth.MfaSetupResponse;
+import com.bank.frauddetection.dto.auth.MfaLoginRequest;
 import com.bank.frauddetection.dto.auth.MfaVerifyRequest;
 import com.bank.frauddetection.dto.auth.ProfileResponse;
 import com.bank.frauddetection.dto.auth.ProfileUpdateRequest;
 import com.bank.frauddetection.dto.auth.RefreshTokenRequest;
-import com.bank.frauddetection.dto.auth.RegisterRequest;
 import com.bank.frauddetection.dto.auth.UserSessionResponse;
 import com.bank.frauddetection.dto.auth.UserPreferencesResponse;
 import com.bank.frauddetection.dto.auth.UserPreferencesUpdateRequest;
@@ -19,18 +19,20 @@ import com.bank.frauddetection.enums.AuditEventType;
 import com.bank.frauddetection.enums.AuditStatus;
 import com.bank.frauddetection.enums.PasswordStatus;
 import com.bank.frauddetection.enums.RiskLevel;
-import com.bank.frauddetection.enums.RoleType;
 import com.bank.frauddetection.enums.SecurityIncidentType;
 import com.bank.frauddetection.enums.UserStatus;
 import com.bank.frauddetection.exception.BusinessException;
-import com.bank.frauddetection.repository.RoleRepository;
+import com.bank.frauddetection.exception.UnauthorizedException;
 import com.bank.frauddetection.repository.UserRepository;
 import com.bank.frauddetection.security.JwtService;
 import java.util.List;
-import java.util.Set;
 import java.util.stream.Collectors;
 import java.time.Instant;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.HexFormat;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -42,8 +44,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class AuthService {
 
+    private static final String DUMMY_PASSWORD_HASH = "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy";
+
     private final UserRepository userRepository;
-    private final RoleRepository roleRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuthenticationManager authenticationManager;
     private final UserDetailsService userDetailsService;
@@ -56,7 +59,6 @@ public class AuthService {
 
     public AuthService(
             UserRepository userRepository,
-            RoleRepository roleRepository,
             PasswordEncoder passwordEncoder,
             AuthenticationManager authenticationManager,
             UserDetailsService userDetailsService,
@@ -68,7 +70,6 @@ public class AuthService {
             SecurityIncidentService securityIncidentService
     ) {
         this.userRepository = userRepository;
-        this.roleRepository = roleRepository;
         this.passwordEncoder = passwordEncoder;
         this.authenticationManager = authenticationManager;
         this.userDetailsService = userDetailsService;
@@ -81,39 +82,20 @@ public class AuthService {
     }
 
     @Transactional
-    public AuthResponse register(RegisterRequest request) {
-        if (userRepository.existsByUsername(request.username())) {
-            throw new BusinessException("Username already exists");
-        }
-        if (userRepository.existsByEmail(request.email())) {
-            throw new BusinessException("Email already exists");
-        }
-
-        User user = new User();
-        user.setUsername(request.username());
-        user.setEmail(request.email());
-        user.setFullName(request.fullName());
-        passwordPolicyService.validateStrength(request.password());
-        user.setPasswordHash(passwordEncoder.encode(request.password()));
-        user.setRoles(Set.of(findOrCreateRole(RoleType.FRAUD_ANALYST)));
-        user = userRepository.save(user);
-        passwordPolicyService.rememberPassword(user);
-        auditService.log(AuditEventType.USER_CREATED, null, user, bankId(user), "Self-service analyst registration", AuditStatus.SUCCESS);
-        UserDetails userDetails = userDetailsService.loadUserByUsername(user.getUsername());
-        String token = jwtService.generateToken(userDetails);
-        return toAuthResponse(token, user);
-    }
-
-    @Transactional
     public AuthResponse login(LoginRequest request) {
         return login(request, null, null, null);
     }
 
     @Transactional
     public AuthResponse login(LoginRequest request, String deviceId, String userAgent, String ipAddress) {
-        User user = userRepository.findByUsername(request.username())
-                .or(() -> userRepository.findByEmail(request.username()))
-                .orElseThrow(() -> new BusinessException("Invalid username or password"));
+        String identifier = request.username().trim().toLowerCase();
+        User user = userRepository.findByUsername(identifier)
+                .or(() -> userRepository.findByEmail(identifier))
+                .orElse(null);
+        if (user == null) {
+            passwordEncoder.matches(request.password(), DUMMY_PASSWORD_HASH);
+            throw new BadCredentialsException("Invalid username or password");
+        }
 
         if (user.getPasswordStatus() == PasswordStatus.TEMPORARY) {
             auditService.log(AuditEventType.FIRST_LOGIN_ATTEMPT, user, user, bankId(user), "Temporary credential login attempt", AuditStatus.SUCCESS);
@@ -126,7 +108,7 @@ public class AuthService {
         }
 
         try {
-            authenticationManager.authenticate(new UsernamePasswordAuthenticationToken(request.username(), request.password()));
+            authenticationManager.authenticate(new UsernamePasswordAuthenticationToken(identifier, request.password()));
         } catch (RuntimeException ex) {
             user.setFailedLoginAttempts(user.getFailedLoginAttempts() + 1);
             if (user.getFailedLoginAttempts() >= 5) {
@@ -141,24 +123,46 @@ public class AuthService {
         }
 
         if (user.isMfaEnabled()) {
-            if (isBlank(request.mfaCode())) {
-                auditService.log(AuditEventType.MFA_CHALLENGE_REQUIRED, user, user, bankId(user), "MFA code required after password verification", AuditStatus.SUCCESS);
-                return toAuthResponse(null, user, true);
-            }
-            if (!totpService.verify(user.getMfaSecret(), request.mfaCode())) {
-                user.setFailedLoginAttempts(user.getFailedLoginAttempts() + 1);
-                if (user.getFailedLoginAttempts() >= 5) {
-                    user.setStatus(UserStatus.LOCKED);
-                    user.setAccountLockedUntil(Instant.now().plusSeconds(900));
-                    auditService.log(AuditEventType.ACCOUNT_LOCKED, user, user, bankId(user), "Account locked after failed MFA attempts", AuditStatus.FAILURE);
-                    securityIncidentService.recordForUser(user, SecurityIncidentType.MULTIPLE_MFA_FAILURES, RiskLevel.HIGH, "Account locked after repeated failed MFA attempts");
-                }
-                userRepository.save(user);
-                auditService.log(AuditEventType.MFA_CHALLENGE_FAILED, user, user, bankId(user), "Invalid MFA code", AuditStatus.FAILURE);
-                throw new BusinessException("Invalid MFA code");
-            }
+            String challengeToken = jwtService.generateMfaChallengeToken(user.getUsername());
+            user.setMfaChallengeHash(hash(challengeToken));
+            user.setMfaChallengeExpiresAt(jwtService.mfaChallengeExpiresAtFromNow());
+            userRepository.save(user);
+            auditService.log(AuditEventType.MFA_CHALLENGE_REQUIRED, user, user, bankId(user), "MFA code required after password verification", AuditStatus.SUCCESS);
+            return toAuthResponse(null, user, true, null, null, challengeToken);
         }
 
+        return completeLogin(user, deviceId, userAgent, ipAddress);
+    }
+
+    @Transactional
+    public AuthResponse completeMfa(MfaLoginRequest request, String deviceId, String userAgent, String ipAddress) {
+        final String username;
+        try {
+            username = jwtService.extractMfaChallengeUsername(request.challengeToken());
+        } catch (IllegalArgumentException ex) {
+            throw new UnauthorizedException("MFA challenge is invalid or expired");
+        }
+
+        User user = findUser(username);
+        UserDetails userDetails = userDetailsService.loadUserByUsername(user.getUsername());
+        if (!user.isMfaEnabled()
+                || !userDetails.isEnabled()
+                || !userDetails.isAccountNonLocked()
+                || user.getMfaChallengeExpiresAt() == null
+                || !user.getMfaChallengeExpiresAt().isAfter(Instant.now())
+                || !constantTimeEquals(user.getMfaChallengeHash(), hash(request.challengeToken()))) {
+            throw new UnauthorizedException("MFA challenge is invalid or expired");
+        }
+        if (!totpService.verify(user.getMfaSecret(), request.code())) {
+            recordMfaFailure(user);
+            throw new UnauthorizedException("Invalid MFA code");
+        }
+        return completeLogin(user, deviceId, userAgent, ipAddress);
+    }
+
+    private AuthResponse completeLogin(User user, String deviceId, String userAgent, String ipAddress) {
+        user.setMfaChallengeHash(null);
+        user.setMfaChallengeExpiresAt(null);
         user.setFailedLoginAttempts(0);
         user.setLastLoginAt(Instant.now());
         if (user.getStatus() == UserStatus.LOCKED && user.getAccountLockedUntil() != null && user.getAccountLockedUntil().isBefore(Instant.now())) {
@@ -172,6 +176,20 @@ public class AuthService {
         return toAuthResponse(token, user, false, createdSession.refreshToken(), createdSession.session().getId());
     }
 
+    private void recordMfaFailure(User user) {
+        user.setFailedLoginAttempts(user.getFailedLoginAttempts() + 1);
+        if (user.getFailedLoginAttempts() >= 5) {
+            user.setStatus(UserStatus.LOCKED);
+            user.setAccountLockedUntil(Instant.now().plusSeconds(900));
+            user.setMfaChallengeHash(null);
+            user.setMfaChallengeExpiresAt(null);
+            auditService.log(AuditEventType.ACCOUNT_LOCKED, user, user, bankId(user), "Account locked after failed MFA attempts", AuditStatus.FAILURE);
+            securityIncidentService.recordForUser(user, SecurityIncidentType.MULTIPLE_MFA_FAILURES, RiskLevel.HIGH, "Account locked after repeated failed MFA attempts");
+        }
+        userRepository.save(user);
+        auditService.log(AuditEventType.MFA_CHALLENGE_FAILED, user, user, bankId(user), "Invalid MFA code", AuditStatus.FAILURE);
+    }
+
     @Transactional(readOnly = true)
     public AuthResponse currentUser(String username, Long currentSessionId) {
         User user = userRepository.findByUsername(username)
@@ -182,10 +200,11 @@ public class AuthService {
 
     @Transactional
     public AuthResponse refresh(RefreshTokenRequest request) {
-        UserSession session = userSessionService.useRefreshToken(request.refreshToken());
+        UserSessionService.CreatedSession rotatedSession = userSessionService.rotateRefreshToken(request.refreshToken());
+        UserSession session = rotatedSession.session();
         User user = session.getUser();
         String token = jwtService.generateToken(userDetailsService.loadUserByUsername(user.getUsername()), session.getId());
-        return toAuthResponse(token, user, false, request.refreshToken(), session.getId());
+        return toAuthResponse(token, user, false, rotatedSession.refreshToken(), session.getId());
     }
 
     @Transactional(readOnly = true)
@@ -253,6 +272,8 @@ public class AuthService {
         user.setMfaEnabled(false);
         user.setMfaSecret(null);
         user.setMfaEnabledAt(null);
+        user.setMfaChallengeHash(null);
+        user.setMfaChallengeExpiresAt(null);
         user = userRepository.save(user);
         auditService.log(AuditEventType.MFA_DISABLED, user, user, bankId(user), "MFA disabled", AuditStatus.SUCCESS);
         String token = jwtService.generateToken(userDetailsService.loadUserByUsername(user.getUsername()), currentSessionId);
@@ -268,14 +289,19 @@ public class AuthService {
     @Transactional
     public ProfileResponse updateProfile(String username, ProfileUpdateRequest request) {
         User user = findUser(username);
+        if (!isBlank(request.profilePhotoDataUrl())
+                && !request.profilePhotoDataUrl().matches("^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=\\r\\n]+$")) {
+            throw new BusinessException("Profile photo must be a PNG, JPEG, or WebP image");
+        }
         Long userId = user.getId();
-        userRepository.findByEmail(request.email())
+        String normalizedEmail = request.email().trim().toLowerCase();
+        userRepository.findByEmail(normalizedEmail)
                 .filter(existing -> !existing.getId().equals(userId))
                 .ifPresent(existing -> {
                     throw new BusinessException("Email already exists");
                 });
         user.setFullName(request.fullName().trim());
-        user.setEmail(request.email().trim());
+        user.setEmail(normalizedEmail);
         user.setProfilePhotoDataUrl(isBlank(request.profilePhotoDataUrl()) ? null : request.profilePhotoDataUrl());
         user = userRepository.save(user);
         auditService.log(AuditEventType.USER_UPDATED, user, user, bankId(user), "User updated their profile", AuditStatus.SUCCESS);
@@ -315,19 +341,15 @@ public class AuthService {
         user.setPasswordStatus(PasswordStatus.PERMANENT);
         user.setMustChangePassword(false);
         user.setTemporaryPasswordExpiresAt(null);
-        user.setVisibleTemporaryPassword(null);
         user.setFailedLoginAttempts(0);
         user.setAccountLockedUntil(null);
         user.setStatus(UserStatus.ACTIVE);
         user = userRepository.save(user);
         passwordPolicyService.rememberPasswordHash(user, previousPasswordHash);
+        userSessionService.revokeOtherSessions(user, currentSessionId);
         auditService.log(AuditEventType.PASSWORD_CHANGED, user, user, bankId(user), "User changed password", AuditStatus.SUCCESS);
         String token = jwtService.generateToken(userDetailsService.loadUserByUsername(user.getUsername()), currentSessionId);
         return toAuthResponse(token, user, false, null, currentSessionId);
-    }
-
-    private Role findOrCreateRole(RoleType roleType) {
-        return roleRepository.findByName(roleType).orElseGet(() -> roleRepository.save(new Role(roleType)));
     }
 
     private User findUser(String username) {
@@ -336,15 +358,11 @@ public class AuthService {
                 .orElseThrow(() -> new UsernameNotFoundException("User not found: " + username));
     }
 
-    private AuthResponse toAuthResponse(String token, User user) {
-        return toAuthResponse(token, user, false, null, null);
-    }
-
-    private AuthResponse toAuthResponse(String token, User user, boolean mfaRequired) {
-        return toAuthResponse(token, user, mfaRequired, null, null);
-    }
-
     private AuthResponse toAuthResponse(String token, User user, boolean mfaRequired, String refreshToken, Long sessionId) {
+        return toAuthResponse(token, user, mfaRequired, refreshToken, sessionId, null);
+    }
+
+    private AuthResponse toAuthResponse(String token, User user, boolean mfaRequired, String refreshToken, Long sessionId, String mfaChallengeToken) {
         return new AuthResponse(
                 token,
                 "Bearer",
@@ -360,6 +378,7 @@ public class AuthService {
                 user.isMustChangePassword(),
                 user.isMfaEnabled(),
                 mfaRequired,
+                mfaChallengeToken,
                 user.getSessionTimeoutMinutes()
         );
     }
@@ -379,5 +398,23 @@ public class AuthService {
 
     private Long bankId(User user) {
         return user.getBank() == null ? null : user.getBank().getId();
+    }
+
+    private String hash(String value) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception ex) {
+            throw new IllegalStateException("Unable to hash MFA challenge", ex);
+        }
+    }
+
+    private boolean constantTimeEquals(String expected, String actual) {
+        if (expected == null || actual == null) {
+            return false;
+        }
+        return MessageDigest.isEqual(
+                expected.getBytes(StandardCharsets.US_ASCII),
+                actual.getBytes(StandardCharsets.US_ASCII)
+        );
     }
 }

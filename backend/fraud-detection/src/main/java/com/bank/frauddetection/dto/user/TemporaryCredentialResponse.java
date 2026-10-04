@@ -7,4 +7,9 @@ public record TemporaryCredentialResponse(
         String temporaryPassword,
         Instant expiresAt
 ) {
+    @Override
+    public String toString() {
+        return "TemporaryCredentialResponse[userId=" + (user == null ? null : user.id())
+                + ", temporaryPassword=<redacted>, expiresAt=" + expiresAt + "]";
+    }
 }

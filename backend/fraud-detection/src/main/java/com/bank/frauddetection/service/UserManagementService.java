@@ -40,6 +40,7 @@ public class UserManagementService {
     private final PasswordEncoder passwordEncoder;
     private final AuditService auditService;
     private final PasswordPolicyService passwordPolicyService;
+    private final UserSessionService userSessionService;
     private final SecureRandom secureRandom = new SecureRandom();
 
     public UserManagementService(
@@ -49,7 +50,8 @@ public class UserManagementService {
             BranchRepository branchRepository,
             PasswordEncoder passwordEncoder,
             AuditService auditService,
-            PasswordPolicyService passwordPolicyService
+            PasswordPolicyService passwordPolicyService,
+            UserSessionService userSessionService
     ) {
         this.userRepository = userRepository;
         this.roleRepository = roleRepository;
@@ -58,6 +60,7 @@ public class UserManagementService {
         this.passwordEncoder = passwordEncoder;
         this.auditService = auditService;
         this.passwordPolicyService = passwordPolicyService;
+        this.userSessionService = userSessionService;
     }
 
     @Transactional(readOnly = true)
@@ -78,11 +81,6 @@ public class UserManagementService {
                     .toList();
         }
         throw new BusinessException("Insufficient privileges");
-    }
-
-    @Transactional
-    public UserResponse createUser(UserCreateRequest request) {
-        return createUser(request, null);
     }
 
     @Transactional
@@ -162,10 +160,12 @@ public class UserManagementService {
     }
 
     private User createUserEntity(UserCreateRequest request, User actor, String rawPassword, boolean temporaryPassword) {
-        if (userRepository.existsByUsername(request.username())) {
+        String username = request.username().trim().toLowerCase();
+        String email = request.email().trim().toLowerCase();
+        if (userRepository.existsByUsername(username)) {
             throw new BusinessException("Username already exists");
         }
-        if (userRepository.existsByEmail(request.email())) {
+        if (userRepository.existsByEmail(email)) {
             throw new BusinessException("Email already exists");
         }
         if (rawPassword == null || rawPassword.isBlank()) {
@@ -173,13 +173,13 @@ public class UserManagementService {
         }
         passwordPolicyService.validateStrength(rawPassword);
         User user = new User();
-        user.setUsername(request.username());
-        user.setEmail(request.email());
-        user.setFullName(request.fullName());
+        user.setUsername(username);
+        user.setEmail(email);
+        user.setFullName(request.fullName().trim());
         user.setEnabled(request.enabled());
         user.setBank(resolveBank(request.bankId()));
         user.setBranch(resolveBranch(request.branchId(), user.getBank()));
-        user.setEmployeeId(request.employeeId());
+        user.setEmployeeId(request.employeeId() == null || request.employeeId().isBlank() ? null : request.employeeId().trim());
         user.setCreatedBy(actor);
         user.setStatus(request.enabled() ? UserStatus.ACTIVE : UserStatus.INACTIVE);
         user.setPasswordHash(passwordEncoder.encode(rawPassword));
@@ -187,16 +187,10 @@ public class UserManagementService {
             user.setPasswordStatus(PasswordStatus.TEMPORARY);
             user.setMustChangePassword(true);
             user.setTemporaryPasswordExpiresAt(Instant.now().plus(24, ChronoUnit.HOURS));
-            user.setVisibleTemporaryPassword(rawPassword);
         }
         user.setRoles(resolveRoles(request.roles()));
         enforceUniqueRoleSeats(user, null);
         return user;
-    }
-
-    @Transactional
-    public UserResponse updateRoles(Long id, UserRoleUpdateRequest request) {
-        return updateRoles(id, request, null);
     }
 
     @Transactional
@@ -218,17 +212,15 @@ public class UserManagementService {
     }
 
     @Transactional
-    public UserResponse setEnabled(Long id, boolean enabled) {
-        return setEnabled(id, enabled, null);
-    }
-
-    @Transactional
     public UserResponse setEnabled(Long id, boolean enabled, String actorUsername) {
         User actor = actorUsername == null ? null : findUser(actorUsername);
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found: " + id));
         if (actor != null && !canAdministerUser(actor, user)) {
             throw new BusinessException("Insufficient privileges to update this user");
+        }
+        if (!enabled && actor != null && actor.getId().equals(user.getId())) {
+            throw new BusinessException("You cannot deactivate your own account");
         }
         user.setEnabled(enabled);
         user.setStatus(enabled ? UserStatus.ACTIVE : UserStatus.INACTIVE);
@@ -237,6 +229,7 @@ public class UserManagementService {
         }
         user = userRepository.save(user);
         if (!enabled) {
+            userSessionService.revokeOtherSessions(user, null);
             auditService.log(AuditEventType.USER_DEACTIVATED, actor, user, bankId(user), "User deactivated", AuditStatus.SUCCESS);
         } else {
             auditService.log(AuditEventType.USER_UPDATED, actor, user, bankId(user), "User account activated", AuditStatus.SUCCESS);
@@ -258,13 +251,13 @@ public class UserManagementService {
         target.setPasswordStatus(PasswordStatus.TEMPORARY);
         target.setMustChangePassword(true);
         target.setTemporaryPasswordExpiresAt(Instant.now().plus(24, ChronoUnit.HOURS));
-        target.setVisibleTemporaryPassword(temporaryPassword);
         target.setFailedLoginAttempts(0);
         target.setAccountLockedUntil(null);
         target.setEnabled(true);
         target.setStatus(UserStatus.ACTIVE);
         enforceUniqueRoleSeats(target, target.getId());
         target = userRepository.save(target);
+        userSessionService.revokeOtherSessions(target, null);
         passwordPolicyService.rememberPasswordHash(target, previousPasswordHash);
         auditService.log(AuditEventType.PASSWORD_RESET_BY_ADMIN, actor, target, bankId(target), "Credential issuer reset temporary password", AuditStatus.SUCCESS);
         return new TemporaryCredentialResponse(toResponse(target), temporaryPassword, target.getTemporaryPasswordExpiresAt());
@@ -289,19 +282,21 @@ public class UserManagementService {
     }
 
     @Transactional
-    public void deleteUser(Long id) {
-        deleteUser(id, null);
-    }
-
-    @Transactional
     public void deleteUser(Long id, String actorUsername) {
-        User actor = actorUsername == null ? null : findUser(actorUsername);
+        User actor = findUser(actorUsername);
         User target = userRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found: " + id));
-        if (actor != null && !canAdministerUser(actor, target)) {
+        if (!canAdministerUser(actor, target)) {
             throw new BusinessException("Insufficient privileges to delete this user");
         }
-        userRepository.delete(target);
+        if (actor.getId().equals(target.getId())) {
+            throw new BusinessException("You cannot delete your own account");
+        }
+        target.setEnabled(false);
+        target.setStatus(UserStatus.INACTIVE);
+        target = userRepository.save(target);
+        userSessionService.revokeOtherSessions(target, null);
+        auditService.log(AuditEventType.USER_DEACTIVATED, actor, target, bankId(target), "User account archived", AuditStatus.SUCCESS);
     }
 
     private Set<Role> resolveRoles(Set<RoleType> roles) {
@@ -447,7 +442,6 @@ public class UserManagementService {
                 user.getPasswordStatus() == null ? PasswordStatus.PERMANENT : user.getPasswordStatus(),
                 user.isMustChangePassword(),
                 user.getTemporaryPasswordExpiresAt(),
-                user.getVisibleTemporaryPassword(),
                 user.getLastLoginAt(),
                 user.getFailedLoginAttempts(),
                 user.getAccountLockedUntil()

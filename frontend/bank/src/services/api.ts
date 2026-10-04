@@ -1,7 +1,9 @@
 import axios from 'axios';
+import type { AuthResponse } from '../types/api';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
 const DEVICE_ID_KEY = 'securebank_device_id';
+let refreshPromise: Promise<AuthResponse> | null = null;
 
 const deviceId = () => {
   const existing = localStorage.getItem(DEVICE_ID_KEY);
@@ -20,7 +22,6 @@ export const api = axios.create({
   },
 });
 
-// Request interceptor for adding auth token
 api.interceptors.request.use(
   (config) => {
     const token = localStorage.getItem('auth_token');
@@ -36,29 +37,39 @@ api.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Response interceptor for handling 401s
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
     const originalRequest = error.config;
-    const isAuthRequest = originalRequest?.url?.includes('/auth/login') || originalRequest?.url?.includes('/auth/refresh');
+    const isAuthRequest = originalRequest?.url?.includes('/auth/login')
+      || originalRequest?.url?.includes('/auth/mfa/complete')
+      || originalRequest?.url?.includes('/auth/refresh');
     if (error.response?.status === 401 && originalRequest && !originalRequest._retry && !isAuthRequest) {
       const refreshToken = localStorage.getItem('refresh_token');
       if (refreshToken) {
         originalRequest._retry = true;
         try {
-          const response = await axios.post(`${API_BASE_URL}/auth/refresh`, { refreshToken }, {
-            headers: {
-              'Content-Type': 'application/json',
-              'X-Device-Id': deviceId(),
-            },
-          });
-          localStorage.setItem('auth_token', response.data.token);
-          if (response.data.refreshToken) {
-            localStorage.setItem('refresh_token', response.data.refreshToken);
+          if (!refreshPromise) {
+            refreshPromise = axios.post(`${API_BASE_URL}/auth/refresh`, { refreshToken }, {
+              headers: {
+                'Content-Type': 'application/json',
+                'X-Device-Id': deviceId(),
+              },
+            }).then((response) => response.data)
+              .finally(() => {
+                refreshPromise = null;
+              });
           }
-          localStorage.setItem('auth_user', JSON.stringify(response.data));
-          originalRequest.headers.Authorization = `Bearer ${response.data.token}`;
+          const session = await refreshPromise;
+          if (!session.token) {
+            throw new Error('Refresh response did not include an access token');
+          }
+          localStorage.setItem('auth_token', session.token);
+          if (session.refreshToken) {
+            localStorage.setItem('refresh_token', session.refreshToken);
+          }
+          localStorage.setItem('auth_user', JSON.stringify(session));
+          originalRequest.headers.Authorization = `Bearer ${session.token}`;
           return api(originalRequest);
         } catch {
           localStorage.removeItem('auth_token');

@@ -4,7 +4,10 @@ import { Link, useParams } from 'react-router-dom';
 import { Badge } from '../../components/common/Badge';
 import { Button } from '../../components/common/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/common/Card';
+import { AiRiskAssessmentPanel } from '../../components/agent/AiRiskAssessmentPanel';
+import { FraudAssistantButton } from '../../components/assistant/FraudAssistantButton';
 import { fraudService } from '../../services/fraudService';
+import { agentService } from '../../services/agentService';
 import type { CasePriority, FraudCaseResponse, FraudCaseStatus } from '../../types/api';
 import { canManageAlerts } from '../../utils/permissions';
 
@@ -19,6 +22,11 @@ export default function FraudDetailsPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const canInvestigate = canManageAlerts();
+  // Feedback state
+  const [verdict, setVerdict] = useState<string>('');
+  const [feedbackNotes, setFeedbackNotes] = useState('');
+  const [feedbackSaving, setFeedbackSaving] = useState(false);
+  const [feedbackSuccess, setFeedbackSuccess] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -80,6 +88,27 @@ export default function FraudDetailsPage() {
     }
   };
 
+  const submitFeedback = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!verdict || !fraudCase) return;
+    setFeedbackSaving(true);
+    try {
+      await agentService.submitFeedback({
+        transactionId: fraudCase.transactionId,
+        fraudCaseId: fraudCase.id,
+        analystVerdict: verdict,
+        notes: feedbackNotes.trim() || undefined,
+      });
+      setFeedbackSuccess(true);
+      setVerdict('');
+      setFeedbackNotes('');
+    } catch {
+      // silent — don't block analyst workflow
+    } finally {
+      setFeedbackSaving(false);
+    }
+  };
+
   if (loading) {
     return <div className="text-sm text-slate-500">Loading fraud case...</div>;
   }
@@ -136,6 +165,19 @@ export default function FraudDetailsPage() {
         </CardContent>
       </Card>
 
+      {/* Gap 3: AI Risk Assessment panel for investigation context */}
+      <AiRiskAssessmentPanel transactionId={fraudCase.transactionId} />
+
+      {/* Fraud Investigation Assistant — contextual inline chatbot */}
+      <FraudAssistantButton
+        variant="inline"
+        context={{
+          fraudCaseId: fraudCase.id,
+          transactionId: fraudCase.transactionId,
+          label: `CASE-${fraudCase.id}`,
+        }}
+      />
+
       {canInvestigate && (
         <Card>
           <CardHeader>
@@ -144,38 +186,47 @@ export default function FraudDetailsPage() {
           <CardContent>
             <form onSubmit={submitInvestigation} className="space-y-3">
               <div className="grid gap-3 md:grid-cols-3">
-                <select
-                  value={form.status}
-                  onChange={(event) => setForm((current) => ({ ...current, status: event.target.value as FraudCaseStatus }))}
-                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                >
-                  {investigationStatuses.map((status) => <option key={status} value={status}>{status}</option>)}
+                <select value={form.status} onChange={(e) => setForm((c) => ({ ...c, status: e.target.value as FraudCaseStatus }))} className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100">
+                  {investigationStatuses.map((s) => <option key={s} value={s}>{s}</option>)}
                 </select>
-                <select
-                  value={form.priority}
-                  onChange={(event) => setForm((current) => ({ ...current, priority: event.target.value as CasePriority }))}
-                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                >
-                  {priorities.map((priority) => <option key={priority} value={priority}>{priority}</option>)}
+                <select value={form.priority} onChange={(e) => setForm((c) => ({ ...c, priority: e.target.value as CasePriority }))} className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100">
+                  {priorities.map((p) => <option key={p} value={p}>{p}</option>)}
                 </select>
-                <input
-                  value={form.assignedToUserId}
-                  onChange={(event) => setForm((current) => ({ ...current, assignedToUserId: event.target.value }))}
-                  type="number"
-                  min="1"
-                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                  placeholder="Assign to user ID"
-                />
+                <input value={form.assignedToUserId} onChange={(e) => setForm((c) => ({ ...c, assignedToUserId: e.target.value }))} type="number" min="1" className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" placeholder="Assign to user ID" />
               </div>
-              <textarea
-                value={form.investigationNotes}
-                onChange={(event) => setForm((current) => ({ ...current, investigationNotes: event.target.value }))}
-                rows={5}
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                placeholder="Investigation notes, evidence, customer contact summary, analyst decision"
-              />
+              <textarea value={form.investigationNotes} onChange={(e) => setForm((c) => ({ ...c, investigationNotes: e.target.value }))} rows={5} className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" placeholder="Investigation notes, evidence, customer contact summary, analyst decision" />
               <Button type="submit" disabled={saving}>{saving ? 'Submitting...' : 'Submit Investigation'}</Button>
             </form>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Gap 5: Feedback Loop — analyst verdict submission */}
+      {canInvestigate && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Analyst Feedback (Continuous Learning)</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {feedbackSuccess ? (
+              <p className="text-sm text-emerald-600 font-medium">✓ Feedback recorded. Thank you — this helps improve the fraud model.</p>
+            ) : (
+              <form onSubmit={submitFeedback} className="space-y-3">
+                <p className="text-xs text-slate-500">Your verdict is recorded for model retraining and rule optimisation (Layer 11 — Feedback Loop).</p>
+                <div className="grid gap-3 md:grid-cols-2">
+                  <select value={verdict} onChange={(e) => setVerdict(e.target.value)} className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100">
+                    <option value="">Select verdict...</option>
+                    <option value="TRUE_POSITIVE">TRUE_POSITIVE — Fraud confirmed</option>
+                    <option value="FALSE_POSITIVE">FALSE_POSITIVE — Wrongly flagged</option>
+                    <option value="TRUE_NEGATIVE">TRUE_NEGATIVE — Correctly passed</option>
+                    <option value="FALSE_NEGATIVE">FALSE_NEGATIVE — Should have been blocked</option>
+                    <option value="ESCALATED">ESCALATED — Sent to compliance</option>
+                  </select>
+                  <input value={feedbackNotes} onChange={(e) => setFeedbackNotes(e.target.value)} type="text" className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" placeholder="Optional notes" />
+                </div>
+                <Button type="submit" disabled={feedbackSaving || !verdict}>{feedbackSaving ? 'Saving...' : 'Submit Feedback'}</Button>
+              </form>
+            )}
           </CardContent>
         </Card>
       )}

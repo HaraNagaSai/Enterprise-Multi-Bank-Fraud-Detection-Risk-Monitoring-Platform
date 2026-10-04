@@ -48,8 +48,17 @@ public class CustomerService {
     @Transactional(readOnly = true)
     public List<CustomerResponse> list(String actorUsername) {
         User actor = findUser(actorUsername);
-        return customerRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt")).stream()
-                .filter(customer -> canAccess(actor, customer.getBank(), customer.getBranch()))
+        List<Customer> customers;
+        if (isPlatform(actor)) {
+            customers = customerRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt"));
+        } else if (actor.getBank() == null) {
+            throw new BusinessException("User is not assigned to a bank");
+        } else if (actor.getBranch() != null) {
+            customers = customerRepository.findByBranchIdOrderByCreatedAtDesc(actor.getBranch().getId());
+        } else {
+            customers = customerRepository.findByBankIdOrderByCreatedAtDesc(actor.getBank().getId());
+        }
+        return customers.stream()
                 .map(this::toResponse)
                 .toList();
     }

@@ -1,129 +1,49 @@
-# ML Service
+# Fraud Detection ML Service
 
-The Machine Learning Service is a standalone FastAPI microservice responsible for analyzing banking transactions and estimating the probability of fraudulent activity. It is the intelligence layer of the Fraud Detection and Risk Monitoring Platform: it validates transaction data, prepares model features, evaluates fraud patterns, and returns real-time risk predictions to the Spring Boot backend.
+FastAPI inference service backed by a persisted XGBoost/scikit-learn pipeline. It returns an ML fraud probability and score; Spring Boot applies contextual rules and owns the final `APPROVE`, `REVIEW`, or `BLOCK` decision.
 
-The service is deployed independently from the main banking backend. The model can be cleaned, trained, updated, and restarted without changing the core Spring Boot application.
+## Security and API
 
-## Objective
-
-Identify suspicious transactions before they are approved or completed. The service analyzes transaction behavior, balances, transaction types, and engineered risk patterns, then returns a fraud probability, risk score, risk level, and recommended decision.
-
-## Responsibilities
-
-- Fraud prediction for incoming transactions.
-- Risk scoring from 0 to 100.
-- Risk classification into `LOW`, `MEDIUM`, or `HIGH`.
-- Real-time transaction analysis for backend workflows.
-- Pattern recognition across transaction type, amount, account balance deltas, and suspicious balance errors.
-- Decision support for fraud analysts and automated prevention rules.
-
-## Technology Stack
-
-- Python
-- FastAPI
-- Uvicorn
-- XGBoost
-- Scikit-learn
-- Pandas
-- NumPy
-- Joblib
-- SHAP
-
-## Train
+`ML_API_KEY` is mandatory and must contain at least 32 characters. Send it in `X-ML-API-Key` for `/predict`, `/logs`, `/logs/stream`, and `/model/feature-importance`. `/health` is intentionally public for orchestration probes and does not expose filesystem paths.
 
 ```powershell
-python training\train_model.py
+.\venv\Scripts\python.exe -m pip install -r requirements.txt
+$env:ML_API_KEY='replace-with-at-least-32-random-characters'
+.\venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Outputs:
-
-- `app/model/fraud_model.pkl`
-- `app/model/fraud_model_metrics.json`
-- `training/cleaned_transactions_sample.csv`
-
-## Run
-
-```powershell
-python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
-```
-
-Health check:
-
-```powershell
-Invoke-RestMethod http://localhost:8000/health
-```
-
-## Workflow
-
-1. Transaction data is received from the Spring Boot backend.
-2. The request is validated by FastAPI/Pydantic.
-3. Missing PaySim balance fields are normalized into neutral runtime defaults.
-4. Model features are prepared using the same transformations used during training.
-5. The trained fraud detection model generates a fraud probability.
-6. The probability is converted into a risk score from 0 to 100.
-7. The service returns:
-   - `APPROVE`
-   - `REVIEW`
-   - `BLOCK`
-
-## Input Features
-
-Core training features:
-
-- Transaction type
-- Transaction amount
-- Sender balance before transaction
-- Sender balance after transaction
-- Receiver balance before transaction
-- Receiver balance after transaction
-
-Runtime enterprise fields accepted by the API:
-
-- Device ID
-- IP address
-- Geo/country
-- Customer ID
-- Source account
-- Destination account
-- Merchant category
-- Channel
-
-## Prediction Output
+Prediction request:
 
 ```json
 {
-  "riskScore": 91,
-  "riskLevel": "HIGH",
-  "decision": "BLOCK",
-  "fraudProbability": 0.94
+  "reference": "TXN-1001",
+  "amount": 1000,
+  "type": "TRANSFER",
+  "oldbalanceOrg": 50000,
+  "newbalanceOrig": 49000,
+  "oldbalanceDest": 10000,
+  "newbalanceDest": 11000
 }
 ```
 
-The API also returns snake_case aliases used by backend integrations, including `risk_score`, `risk_level`, `probability`, and `fraud_probability`.
+Response:
 
-## Risk Classification
-
-- `LOW`: risk score `0-30`, transaction approved.
-- `MEDIUM`: risk score `31-70`, transaction flagged for review.
-- `HIGH`: risk score `71-100`, transaction blocked or escalated.
-
-## System Integration
-
-```text
-Frontend React Dashboard
-  -> Spring Boot Backend
-  -> ML Service FastAPI
-  -> Fraud Detection Model XGBoost
+```json
+{
+  "fraudProbability": 0.0000867,
+  "mlRiskScore": 0
+}
 ```
 
-The frontend never calls the ML service directly. All communication flows through the Spring Boot backend for authentication, validation, database persistence, and centralized business rules.
+## Training and validation
 
-## Future Enhancements
+The trainer uses `FRAUD_DATASET_PATH` when supplied and otherwise falls back to the committed cleaned sample. It performs deterministic stratified splitting, imbalance weighting, threshold selection, and writes ROC AUC, average precision, precision, recall, F1, confusion matrix, and feature importance.
 
-- Real-time streaming analysis using Kafka.
-- Continuous model retraining.
-- Deep learning fraud models.
-- SHAP-powered explainability dashboards.
-- Behavioral fraud detection.
-- Customer risk profiling.
-- Multi-model ensemble fraud prediction.
+```powershell
+.\venv\Scripts\python.exe training\train_model.py
+$env:ML_API_KEY='test-ml-api-key-that-is-at-least-32-chars'
+.\venv\Scripts\python.exe -m unittest discover -s tests -v
+.\venv\Scripts\python.exe training\validate_model_behavior.py
+```
+
+The persisted model currently records ROC AUC `0.9990`, average precision `0.9918`, fraud recall `0.9817`, and fraud F1 `0.9667` on its held-out evaluation set. These results should be supplemented with temporal and institution-specific validation before a real banking rollout.

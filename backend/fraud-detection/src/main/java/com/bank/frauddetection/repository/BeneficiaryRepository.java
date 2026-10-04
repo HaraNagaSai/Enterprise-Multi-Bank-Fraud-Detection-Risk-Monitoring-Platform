@@ -3,6 +3,8 @@ package com.bank.frauddetection.repository;
 import com.bank.frauddetection.entity.Beneficiary;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface BeneficiaryRepository extends JpaRepository<Beneficiary, Long> {
@@ -10,7 +12,13 @@ public interface BeneficiaryRepository extends JpaRepository<Beneficiary, Long> 
 
     List<Beneficiary> findByAccountId(Long accountId);
 
-    List<Beneficiary> findByAccountBankId(Long bankId);
+    @Override
+    @EntityGraph(attributePaths = {"account", "account.bank", "account.branch"})
+    List<Beneficiary> findAll(Sort sort);
 
-    List<Beneficiary> findByAccountBranchId(Long branchId);
+    @EntityGraph(attributePaths = {"account", "account.bank", "account.branch"})
+    List<Beneficiary> findByAccountBankIdOrderByCreatedAtDesc(Long bankId);
+
+    @EntityGraph(attributePaths = {"account", "account.bank", "account.branch"})
+    List<Beneficiary> findByAccountBranchIdOrderByCreatedAtDesc(Long branchId);
 }

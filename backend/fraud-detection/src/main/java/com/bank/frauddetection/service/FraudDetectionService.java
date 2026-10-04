@@ -1,5 +1,7 @@
 package com.bank.frauddetection.service;
 
+import com.bank.frauddetection.agent.service.RiskAssessmentAgentService;
+import com.bank.frauddetection.service.ContextRiskAnalysisService;
 import com.bank.frauddetection.dto.fraud.FraudAnalysisResponse;
 import com.bank.frauddetection.dto.fraud.FraudCaseUpdateRequest;
 import com.bank.frauddetection.dto.fraud.FraudCaseResponse;
@@ -25,10 +27,8 @@ import com.bank.frauddetection.repository.TransactionRepository;
 import com.bank.frauddetection.repository.UserRepository;
 import java.time.Instant;
 import java.util.List;
-import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -46,6 +46,8 @@ public class FraudDetectionService {
     private final AuditService auditService;
     private final UserRepository userRepository;
     private final NotificationService notificationService;
+    private final RiskAssessmentAgentService riskAssessmentAgentService;
+    private final ContextRiskAnalysisService contextRiskAnalysisService;
 
     public FraudDetectionService(
             TransactionRepository transactionRepository,
@@ -56,7 +58,9 @@ public class FraudDetectionService {
             TransactionProducer transactionProducer,
             AuditService auditService,
             UserRepository userRepository,
-            NotificationService notificationService
+            NotificationService notificationService,
+            RiskAssessmentAgentService riskAssessmentAgentService,
+            ContextRiskAnalysisService contextRiskAnalysisService
     ) {
         this.transactionRepository = transactionRepository;
         this.fraudCaseRepository = fraudCaseRepository;
@@ -67,11 +71,8 @@ public class FraudDetectionService {
         this.auditService = auditService;
         this.userRepository = userRepository;
         this.notificationService = notificationService;
-    }
-
-    @Transactional
-    public FraudAnalysisResponse analyze(Long transactionId) {
-        return analyze(transactionId, null);
+        this.riskAssessmentAgentService = riskAssessmentAgentService;
+        this.contextRiskAnalysisService = contextRiskAnalysisService;
     }
 
     @Transactional
@@ -152,14 +153,18 @@ public class FraudDetectionService {
                     analysis.decision().name(),
                     Instant.now()
             ));
+            // Layer 5: Context Risk Analysis — runs synchronously BEFORE agent
+            try {
+                contextRiskAnalysisService.analyse(transaction);
+            } catch (Exception ex) {
+                log.warn("CONTEXT_RISK_ANALYSIS_FAILED transactionId={} error={}",
+                        transaction.getId(), ex.getMessage());
+            }
+            // Trigger risk assessment agent asynchronously for REVIEW or BLOCK decisions
+            riskAssessmentAgentService.assessAsync(transaction.getId(), bankId(transaction));
         }
 
         return analysis;
-    }
-
-    @Transactional(readOnly = true)
-    public FraudScoreResponse score(Long transactionId) {
-        return score(transactionId, null);
     }
 
     @Transactional(readOnly = true)
@@ -179,17 +184,10 @@ public class FraudDetectionService {
     }
 
     @Transactional(readOnly = true)
-    public List<FraudCaseResponse> listCases() {
-        return fraudCaseRepository.findTop10ByOrderByCreatedAtDesc().stream().map(this::toResponse).toList();
-    }
-
-    @Transactional(readOnly = true)
     public List<FraudCaseResponse> listCases(String actorUsername) {
         TenantScope scope = resolveScope(findUser(actorUsername));
-        return fraudCaseRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt"))
+        return fraudCaseRepository.search(scope.bankId(), scope.branchId())
                 .stream()
-                .filter(fraudCase -> scope.bankId() == null || fraudCase.getTransaction().getBank() != null && Objects.equals(fraudCase.getTransaction().getBank().getId(), scope.bankId()))
-                .filter(fraudCase -> scope.branchId() == null || fraudCase.getTransaction().getBranch() != null && Objects.equals(fraudCase.getTransaction().getBranch().getId(), scope.branchId()))
                 .map(this::toResponse)
                 .toList();
     }
@@ -201,11 +199,6 @@ public class FraudDetectionService {
                 .orElseThrow(() -> new ResourceNotFoundException("Fraud case not found: " + id));
         ensureCanAccess(actor, fraudCase.getTransaction());
         return toResponse(fraudCase);
-    }
-
-    @Transactional
-    public FraudCaseResponse updateCaseStatus(Long id, FraudCaseStatus status) {
-        return updateCaseStatus(id, status, null);
     }
 
     @Transactional

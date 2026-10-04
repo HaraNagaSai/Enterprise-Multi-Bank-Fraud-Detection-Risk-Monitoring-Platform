@@ -32,10 +32,8 @@ import com.bank.frauddetection.util.ValidationUtil;
 import java.time.LocalTime;
 import java.time.Instant;
 import java.util.List;
-import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -80,11 +78,6 @@ public class TransactionService {
         this.transactionProducer = transactionProducer;
         this.auditService = auditService;
         this.beneficiaryService = beneficiaryService;
-    }
-
-    @Transactional
-    public TransactionResponse create(TransactionRequest request) {
-        return create(request, null);
     }
 
     @Transactional
@@ -175,11 +168,6 @@ public class TransactionService {
     }
 
     @Transactional(readOnly = true)
-    public TransactionResponse get(Long id) {
-        return get(id, null);
-    }
-
-    @Transactional(readOnly = true)
     public TransactionResponse get(Long id, String actorUsername) {
         User actor = actorUsername == null ? null : findUser(actorUsername);
         return transactionRepository.findById(id)
@@ -199,40 +187,23 @@ public class TransactionService {
             Long bankId,
             Long branchId,
             Instant fromDate,
-            Instant toDate
-    ) {
-        return search(customerId, status, riskLevel, bankId, branchId, fromDate, toDate, null);
-    }
-
-    @Transactional(readOnly = true)
-    public List<TransactionSummaryResponse> search(
-            String customerId,
-            TransactionStatus status,
-            RiskLevel riskLevel,
-            Long bankId,
-            Long branchId,
-            Instant fromDate,
             Instant toDate,
             String actorUsername
     ) {
         User actor = actorUsername == null ? null : findUser(actorUsername);
         TenantScope scope = resolveScope(actor, bankId, branchId);
-        return transactionRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt"))
+        return transactionRepository.search(
+                        customerId,
+                        status,
+                        riskLevel,
+                        scope.bankId(),
+                        scope.branchId(),
+                        fromDate,
+                        toDate
+                )
                 .stream()
-                .filter(transaction -> customerId == null || Objects.equals(transaction.getCustomerId(), customerId))
-                .filter(transaction -> status == null || transaction.getStatus() == status)
-                .filter(transaction -> riskLevel == null || transaction.getRiskLevel() == riskLevel)
-                .filter(transaction -> scope.bankId() == null || transaction.getBank() != null && Objects.equals(transaction.getBank().getId(), scope.bankId()))
-                .filter(transaction -> scope.branchId() == null || transaction.getBranch() != null && Objects.equals(transaction.getBranch().getId(), scope.branchId()))
-                .filter(transaction -> fromDate == null || !transaction.getCreatedAt().isBefore(fromDate))
-                .filter(transaction -> toDate == null || !transaction.getCreatedAt().isAfter(toDate))
                 .map(this::toSummary)
                 .toList();
-    }
-
-    @Transactional
-    public TransactionResponse updateStatus(Long id, TransactionStatus status) {
-        return updateStatus(id, status, null);
     }
 
     @Transactional
@@ -252,11 +223,6 @@ public class TransactionService {
                 AuditStatus.SUCCESS
         );
         return toResponse(transaction);
-    }
-
-    @Transactional
-    public TransactionResponse update(Long id, TransactionRequest request) {
-        return update(id, request, null);
     }
 
     @Transactional
@@ -297,11 +263,6 @@ public class TransactionService {
         auditService.log(AuditEventType.TRANSACTION_UPDATED, actor, null, bankId(transaction), "Transaction updated: " + transaction.getReference(), AuditStatus.SUCCESS);
         fraudDetectionService.analyze(transaction);
         return toResponse(transactionRepository.findById(transaction.getId()).orElseThrow());
-    }
-
-    @Transactional
-    public void delete(Long id) {
-        delete(id, null);
     }
 
     @Transactional

@@ -14,7 +14,6 @@ import com.bank.frauddetection.enums.AuditEventType;
 import com.bank.frauddetection.enums.AuditStatus;
 import com.bank.frauddetection.enums.PasswordStatus;
 import com.bank.frauddetection.exception.BusinessException;
-import com.bank.frauddetection.repository.RoleRepository;
 import com.bank.frauddetection.repository.UserRepository;
 import com.bank.frauddetection.security.JwtService;
 import java.time.Instant;
@@ -33,9 +32,6 @@ class AuthServiceTest {
 
     @Mock
     private UserRepository userRepository;
-
-    @Mock
-    private RoleRepository roleRepository;
 
     @Mock
     private PasswordEncoder passwordEncoder;
@@ -70,7 +66,6 @@ class AuthServiceTest {
     void setUp() {
         authService = new AuthService(
                 userRepository,
-                roleRepository,
                 passwordEncoder,
                 authenticationManager,
                 userDetailsService,
@@ -97,7 +92,7 @@ class AuthServiceTest {
 
         BusinessException exception = assertThrows(
                 BusinessException.class,
-                () -> authService.login(new LoginRequest("temp-admin", "Temp@12345678", null), "device", "agent", "127.0.0.1")
+                () -> authService.login(new LoginRequest("temp-admin", "Temp@12345678"), "device", "agent", "127.0.0.1")
         );
 
         assertEquals("Temporary password expired. Ask your administrator to reset it.", exception.getMessage());

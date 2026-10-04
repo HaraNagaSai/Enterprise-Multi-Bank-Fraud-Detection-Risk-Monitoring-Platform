@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -41,7 +42,7 @@ from app.features import (  # noqa: E402
 )
 
 
-DATASET_PATH = SERVICE_ROOT / "training" / "Synthetic Financial Datasets.csv"
+DATASET_PATH = Path(os.getenv("FRAUD_DATASET_PATH", SERVICE_ROOT / "training" / "Synthetic Financial Datasets.csv"))
 CLEANED_SAMPLE_PATH = SERVICE_ROOT / "training" / "cleaned_transactions_sample.csv"
 MODEL_PATH = SERVICE_ROOT / "app" / "model" / "fraud_model.pkl"
 METADATA_PATH = SERVICE_ROOT / "app" / "model" / "fraud_model_metrics.json"
@@ -52,11 +53,12 @@ MIN_RECALL_FOR_THRESHOLD = 0.88
 
 
 def train() -> None:
-    if not DATASET_PATH.exists():
-        raise FileNotFoundError(f"Dataset not found: {DATASET_PATH}")
+    source_path = DATASET_PATH if DATASET_PATH.exists() else CLEANED_SAMPLE_PATH
+    if not source_path.exists():
+        raise FileNotFoundError(f"Dataset not found: {DATASET_PATH} (fallback also missing: {CLEANED_SAMPLE_PATH})")
 
-    print(f"Loading raw dataset: {DATASET_PATH}")
-    raw_df = pd.read_csv(DATASET_PATH)
+    print(f"Loading raw dataset: {source_path}")
+    raw_df = pd.read_csv(source_path)
     cleaned_df, cleaning_report = clean_transactions(raw_df)
 
     if cleaning_report["fraud_rows"] == 0:
@@ -87,6 +89,7 @@ def train() -> None:
     predictions = (probabilities >= threshold).astype(int)
 
     metrics = build_metrics(
+        source_path=source_path,
         cleaning_report=cleaning_report,
         training_rows=len(training_df),
         test_rows=len(x_test),
@@ -201,6 +204,7 @@ def choose_threshold(y_true: pd.Series, probabilities) -> float:
 
 
 def build_metrics(
+    source_path: Path,
     cleaning_report: dict[str, int],
     training_rows: int,
     test_rows: int,
@@ -216,8 +220,8 @@ def build_metrics(
 
     metrics = {
         "trained_at": datetime.now(timezone.utc).isoformat(),
-        "source_dataset": str(DATASET_PATH),
-        "cleaned_sample": str(CLEANED_SAMPLE_PATH),
+        "source_dataset": source_path.name,
+        "cleaned_sample": CLEANED_SAMPLE_PATH.relative_to(SERVICE_ROOT).as_posix(),
         "features": FEATURE_COLUMNS,
         "cleaning": cleaning_report,
         "training": {

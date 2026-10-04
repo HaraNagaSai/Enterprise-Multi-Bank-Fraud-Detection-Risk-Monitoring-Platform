@@ -34,13 +34,18 @@ export interface AuthResponse {
   mustChangePassword: boolean;
   mfaEnabled: boolean;
   mfaRequired: boolean;
+  mfaChallengeToken?: string;
   sessionTimeoutMinutes: number;
 }
 
 export interface LoginRequest {
   username: string;
   password: string;
-  mfaCode?: string;
+}
+
+export interface MfaLoginRequest {
+  challengeToken: string;
+  code: string;
 }
 
 export interface ChangePasswordRequest {
@@ -130,7 +135,6 @@ export interface UserResponse {
   passwordStatus: PasswordStatus;
   mustChangePassword: boolean;
   temporaryPasswordExpiresAt?: string;
-  visibleTemporaryPassword?: string;
   lastLoginAt?: string;
   failedLoginAttempts: number;
   accountLockedUntil?: string;
@@ -464,4 +468,142 @@ export interface DashboardChartResponse {
   riskDistribution: Record<RiskLevel, number>;
   transactionStatusDistribution: Record<TransactionStatus, number>;
   alertStatusDistribution: Record<AlertStatus, number>;
+}
+
+// ---- Agentic AI types ----
+
+export type AgentExecutionStatus = 'COMPLETED' | 'AGENT_UNAVAILABLE' | 'AGENT_DISABLED' | 'LLM_FAILURE' | 'INVALID_OUTPUT';
+export type AgentRecommendedAction = 'APPROVE' | 'REVIEW' | 'BLOCK';
+export type AlertPriority = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
+export type RecommendedQueue = 'IMMEDIATE_REVIEW' | 'STANDARD_REVIEW' | 'DEFERRED_REVIEW';
+
+export interface AgentRiskAssessmentResponse {
+  id: number;
+  transactionId: number;
+  bankId?: number;
+  agentType: string;
+  llmProvider?: string;
+  modelName?: string;
+  promptVersion?: string;
+  riskLevel: RiskLevel;
+  recommendedAction: AgentRecommendedAction;
+  confidence?: number;
+  reasonCodes: string[];
+  explanation: string;
+  evidence: string[];
+  requiresHumanReview: boolean;
+  executionStatus: AgentExecutionStatus;
+  createdAt: string;
+}
+
+export interface AlertPrioritizationResponse {
+  id: number;
+  alertId: number;
+  bankId?: number;
+  agentType: string;
+  llmProvider?: string;
+  modelName?: string;
+  promptVersion?: string;
+  priority: AlertPriority;
+  priorityScore: number;
+  recommendedQueue: RecommendedQueue;
+  reasonCodes: string[];
+  explanation: string;
+  executionStatus: AgentExecutionStatus;
+  createdAt: string;
+}
+
+export interface PrioritizedAlertResponse {
+  alert: AlertResponse;
+  prioritization?: AlertPrioritizationResponse;
+}
+
+// ---- Gap 2: Context Risk Analysis (Layer 5) ----
+export interface ContextRiskResponse {
+  id: number;
+  transactionId: number;
+  bankId?: number;
+  transactionHistoryScore: number;
+  customerBehaviourScore: number;
+  beneficiaryHistoryScore: number;
+  deviceLocationScore: number;
+  timeAnalysisScore: number;
+  contextRiskScore: number;
+  contextFlags: string[];
+  createdAt: string;
+}
+
+// ---- Gap 4: Rule Policies (Layer 4) ----
+export interface RulePolicyResponse {
+  id: number;
+  bankId?: number;
+  ruleKey: string;
+  description: string;
+  scoreDelta: number;
+  enabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RulePolicyRequest {
+  ruleKey: string;
+  description: string;
+  scoreDelta: number;
+  enabled: boolean;
+}
+
+// ---- Gap 5: Feedback Loop (Layer 11) ----
+export type AnalystVerdict =
+  | 'TRUE_POSITIVE'
+  | 'FALSE_POSITIVE'
+  | 'TRUE_NEGATIVE'
+  | 'FALSE_NEGATIVE'
+  | 'ESCALATED';
+
+export interface FeedbackRequest {
+  transactionId: number;
+  fraudCaseId?: number;
+  analystVerdict: AnalystVerdict;
+  confidence?: number;
+  notes?: string;
+}
+
+export interface FeedbackResponse {
+  id: number;
+  transactionId: number;
+  fraudCaseId?: number;
+  bankId?: number;
+  analystUserId?: number;
+  originalDecision: string;
+  analystVerdict: AnalystVerdict;
+  confidence?: number;
+  notes?: string;
+  mlRiskScore?: number;
+  finalRiskLevel?: string;
+  agentRiskLevel?: string;
+  submittedAt: string;
+}
+
+export interface FeedbackSummaryResponse {
+  totalEntries: number;
+  verdictCounts: Record<AnalystVerdict, number>;
+  truePositiveRate: number;
+  falsePositiveRate: number;
+}
+
+// ---- Fraud Investigation Assistant ----
+
+export interface ChatRequest {
+  message: string;
+  transactionId?: number;
+  alertId?: number;
+  fraudCaseId?: number;
+  sessionContext?: string;
+}
+
+export interface ChatResponse {
+  answer: string;
+  confidence?: number;
+  sources: string[];
+  requiresHumanReview: boolean;
 }

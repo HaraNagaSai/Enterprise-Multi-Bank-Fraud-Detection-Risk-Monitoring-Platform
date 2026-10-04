@@ -3,6 +3,7 @@ import type {
   AuthResponse,
   ChangePasswordRequest,
   LoginRequest,
+  MfaLoginRequest,
   MfaSetupResponse,
   MfaVerifyRequest,
   ProfileResponse,
@@ -50,6 +51,10 @@ export const authService = {
     if (response.data.mfaRequired) {
       return response.data;
     }
+    return persistSession(response.data);
+  },
+  completeMfa: async (request: MfaLoginRequest) => {
+    const response = await api.post<AuthResponse>('/auth/mfa/complete', request);
     return persistSession(response.data);
   },
   logout: () => {
@@ -123,7 +128,15 @@ export const authService = {
   },
   getStoredUser: (): AuthResponse | null => {
     const raw = localStorage.getItem('auth_user');
-    return raw ? JSON.parse(raw) as AuthResponse : null;
+    if (!raw) {
+      return null;
+    }
+    try {
+      return JSON.parse(raw) as AuthResponse;
+    } catch {
+      authService.logout();
+      return null;
+    }
   },
   isAuthenticated: () => Boolean(localStorage.getItem('auth_token')),
   token: () => localStorage.getItem('auth_token'),

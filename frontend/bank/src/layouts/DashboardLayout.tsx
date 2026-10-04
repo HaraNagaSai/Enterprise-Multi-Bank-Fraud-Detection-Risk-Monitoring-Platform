@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { FraudAssistantButton } from '../components/assistant/FraudAssistantButton';
 import { 
   LayoutDashboard, 
   Activity, 
@@ -7,7 +8,6 @@ import {
   ShieldCheck, 
   Settings, 
   Bell,
-  Search,
   User as UserIcon,
   LogOut,
   Building2,
@@ -26,10 +26,12 @@ import {
   X
 } from 'lucide-react';
 import { SESSION_ACTIVITY_KEY, authService } from '../services/authService';
+import { notificationService } from '../services/notificationService';
 import type { EnterpriseRoleType } from '../types/api';
 
 export function DashboardLayout() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
   const location = useLocation();
   const navigate = useNavigate();
   const user = authService.getStoredUser();
@@ -83,6 +85,26 @@ export function DashboardLayout() {
     };
   }, [navigate, userSessionId, userSessionTimeoutMinutes]);
 
+  useEffect(() => {
+    let active = true;
+    const updateUnreadCount = () => {
+      notificationService.unreadCount()
+        .then((count) => {
+          if (active) {
+            setUnreadNotifications(count);
+          }
+        })
+        .catch(() => undefined);
+    };
+
+    updateUnreadCount();
+    const timer = window.setInterval(updateUnreadCount, 30_000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [userSessionId]);
+
   const navItems = [
     { path: basePath, label: 'Overview', icon: LayoutDashboard, roles: readRoles },
     { path: `${basePath}/banks`, label: 'Banks', icon: Building2, roles: ['PLATFORM_ADMIN', 'SUPER_ADMIN'] as EnterpriseRoleType[] },
@@ -124,6 +146,7 @@ export function DashboardLayout() {
           <button 
             className="md:hidden text-slate-400 hover:text-white"
             onClick={() => setIsMobileMenuOpen(false)}
+            aria-label="Close navigation"
           >
             <X className="w-6 h-6" />
           </button>
@@ -179,28 +202,30 @@ export function DashboardLayout() {
             <button
               onClick={() => setIsMobileMenuOpen(true)}
               className="p-2 -ml-2 text-slate-500 hover:bg-slate-100 rounded-md md:hidden"
+              aria-label="Open navigation"
             >
               <Menu className="w-6 h-6" />
             </button>
-            <div className="flex items-center w-full max-w-md relative hidden sm:flex">
-              <Search className="w-5 h-5 text-slate-400 absolute left-3" />
-              <input 
-                type="text" 
-                placeholder="Search transactions, accounts, alerts..." 
-                className="w-full pl-10 pr-4 py-2 bg-slate-100 border-transparent rounded-md text-sm focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none transition-all"
-              />
-            </div>
           </div>
           
-          <div className="flex items-center space-x-4">
+          <div className="flex items-center space-x-2">
             <button
               onClick={() => navigate('/dashboard/notifications')}
               className="relative p-2 text-slate-500 hover:bg-slate-100 rounded-full transition-colors"
-              title="Open alerts"
+              title="Open notifications"
+              aria-label={`Open notifications${unreadNotifications ? `, ${unreadNotifications} unread` : ''}`}
             >
               <Bell className="w-5 h-5" />
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-red-500 rounded-full border-2 border-white"></span>
+              {unreadNotifications > 0 && (
+                <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-red-500 px-1 text-center text-[10px] font-semibold leading-4 text-white">
+                  {unreadNotifications > 9 ? '9+' : unreadNotifications}
+                </span>
+              )}
             </button>
+
+            {/* Fraud Investigation Assistant — topbar button */}
+            <FraudAssistantButton variant="topbar" />
+
             <button
               onClick={() => {
                 authService.logout();
@@ -219,6 +244,7 @@ export function DashboardLayout() {
           <Outlet />
         </main>
       </div>
+
     </div>
   );
 }

@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react';
+﻿import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Badge } from '../../components/common/Badge';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/common/Card';
+import { AiRiskAssessmentPanel } from '../../components/agent/AiRiskAssessmentPanel';
+import { FraudAssistantButton } from '../../components/assistant/FraudAssistantButton';
 import { transactionService } from '../../services/transactionService';
 import type { TransactionResponse } from '../../types/api';
 
@@ -96,6 +98,15 @@ export default function TransactionDetails() {
           <p className="mt-4 text-sm text-slate-600">{transaction.riskSummary || 'No risk summary available.'}</p>
         </CardContent>
       </Card>
+
+      {/* AI Risk Assessment — async agent panel */}
+      <AiRiskAssessmentPanel transactionId={transaction.id} />
+
+      {/* Fraud Investigation Assistant — contextual inline chatbot */}
+      <FraudAssistantButton
+        variant="inline"
+        context={{ transactionId: transaction.id, label: transaction.reference }}
+      />
 
       <Card>
         <CardHeader>

@@ -3,6 +3,8 @@ import { Clock, Search, Filter, AlertOctagon, CheckCircle2 } from 'lucide-react'
 import { Card } from '../../components/common/Card';
 import { Badge } from '../../components/common/Badge';
 import { Button } from '../../components/common/Button';
+import { AlertPriorityQueue } from '../../components/agent/AlertPriorityQueue';
+import { FraudAssistantButton } from '../../components/assistant/FraudAssistantButton';
 import { fraudService } from '../../services/fraudService';
 import { authService } from '../../services/authService';
 import type { AlertResponse, AlertStatus } from '../../types/api';
@@ -11,6 +13,7 @@ import { canManageAlerts } from '../../utils/permissions';
 const liveRefreshMs = 30000;
 
 export default function AlertList() {
+  const [activeTab, setActiveTab] = useState<'list' | 'priority'>('list');
   const [alerts, setAlerts] = useState<AlertResponse[]>([]);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | AlertStatus>('ALL');
@@ -177,6 +180,35 @@ export default function AlertList() {
         </Card>
       </div>
 
+      {/* ── Tab bar ──────────────────────────────────────────────────── */}
+      <div className="flex border-b border-slate-200">
+        <button
+          onClick={() => setActiveTab('list')}
+          className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${
+            activeTab === 'list'
+              ? 'border-red-500 text-red-600'
+              : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300'
+          }`}
+        >
+          All Alerts
+        </button>
+        <button
+          onClick={() => setActiveTab('priority')}
+          className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${
+            activeTab === 'priority'
+              ? 'border-red-500 text-red-600'
+              : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300'
+          }`}
+        >
+          AI Priority Queue
+        </button>
+      </div>
+
+      {/* ── AI Priority Queue tab ─────────────────────────────────────── */}
+      {activeTab === 'priority' && <AlertPriorityQueue />}
+
+      {/* ── All Alerts tab ────────────────────────────────────────────── */}
+      {activeTab === 'list' && (
       <Card>
         <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
           <div className="relative w-80">
@@ -257,11 +289,16 @@ export default function AlertList() {
                     Resolve
                   </Button>
                 )}
+                <FraudAssistantButton
+                  variant="inline"
+                  context={{ alertId: alert.id, transactionId: alert.transactionId, label: `Alert #${alert.id}` }}
+                />
               </div>
             </div>
           ))}
         </div>
       </Card>
+      )}
     </div>
   );
 }

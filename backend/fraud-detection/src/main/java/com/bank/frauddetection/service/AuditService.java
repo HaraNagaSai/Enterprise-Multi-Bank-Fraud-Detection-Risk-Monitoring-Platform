@@ -39,12 +39,12 @@ public class AuditService {
     }
 
     @Transactional(readOnly = true)
-    public List<AuditLogResponse> listLatest() {
+    private List<AuditLogResponse> listLatest() {
         return auditLogRepository.findTop50ByOrderByTimestampDesc().stream().map(this::toResponse).toList();
     }
 
     @Transactional(readOnly = true)
-    public List<AuditLogResponse> listLatestForBank(Long bankId) {
+    private List<AuditLogResponse> listLatestForBank(Long bankId) {
         return auditLogRepository.findTop50ByBankIdOrderByTimestampDesc(bankId).stream().map(this::toResponse).toList();
     }
 
