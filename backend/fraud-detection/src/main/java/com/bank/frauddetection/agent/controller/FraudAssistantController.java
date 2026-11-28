@@ -3,7 +3,6 @@ package com.bank.frauddetection.agent.controller;
 import com.bank.frauddetection.agent.service.FraudAssistantService;
 import com.bank.frauddetection.dto.assistant.ChatRequest;
 import com.bank.frauddetection.dto.assistant.ChatResponse;
-import com.bank.frauddetection.entity.User;
 import com.bank.frauddetection.enums.RoleType;
 import com.bank.frauddetection.repository.UserRepository;
 import jakarta.validation.Valid;

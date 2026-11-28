@@ -1,12 +1,10 @@
 package com.bank.frauddetection.agent.controller;
 
 import com.bank.frauddetection.agent.dto.AgentRiskAssessmentResponse;
-import com.bank.frauddetection.agent.dto.AlertPrioritizationResponse;
 import com.bank.frauddetection.agent.dto.PrioritizedAlertResponse;
 import com.bank.frauddetection.agent.dto.TriggerAgentResponse;
 import com.bank.frauddetection.agent.service.AlertPrioritizationAgentService;
 import com.bank.frauddetection.agent.service.RiskAssessmentAgentService;
-import com.bank.frauddetection.entity.User;
 import com.bank.frauddetection.enums.RoleType;
 import com.bank.frauddetection.repository.UserRepository;
 import java.security.Principal;

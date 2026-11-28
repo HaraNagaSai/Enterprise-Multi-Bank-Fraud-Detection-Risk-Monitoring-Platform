@@ -1,6 +1,5 @@
 package com.bank.frauddetection.agent.tools;
 
-import com.bank.frauddetection.entity.Customer;
 import com.bank.frauddetection.entity.Transaction;
 import com.bank.frauddetection.repository.CustomerRepository;
 import com.bank.frauddetection.repository.TransactionRepository;
